@@ -197,3 +197,58 @@ def event(database, client):
 def sessions(database):
     """Read the saved sessions as {id: session}."""
     return lambda: {s["id"]: s for s in database.events.find_one({"event_id": "demo_fest"})["schedule"]}
+
+
+def chat_model_reply(plan, template="Hello {name}, news.\n{my_sessions}"):
+    """A model that returns `plan` for the planning call and `template` for every drafting call."""
+    import json
+
+    def reply(messages):
+        if "return a plan" in messages[0][1]:
+            return json.dumps({"understood": "Understood.", **plan})
+        if "social media posts" in messages[0][1]:
+            return json.dumps({"twitter": "Post", "linkedin": "", "instagram": "", "announcement": ""})
+        return template
+
+    return reply
+
+
+class FakeMailServer:
+    """Stands in for smtplib.SMTP_SSL. `behaviour` maps an address to an error to raise."""
+
+    def __init__(self):
+        self.delivered = []
+        self.behaviour = {}
+        self.logins = 0
+        self.login_error = None
+        self.delay = 0
+
+    def __call__(self, *args, **kwargs):
+        return self
+
+    def login(self, user, password):
+        self.logins += 1
+        if self.login_error:
+            raise self.login_error
+
+    def send_message(self, message):
+        time.sleep(self.delay)
+        error = self.behaviour.get(message["To"])
+        if error:
+            raise error
+        self.delivered.append((message["To"], message["Subject"], message.get_content()))
+
+    def rset(self):
+        pass
+
+    def quit(self):
+        pass
+
+
+@pytest.fixture
+def mailbox(monkeypatch):
+    import smtplib
+
+    server = FakeMailServer()
+    monkeypatch.setattr(smtplib, "SMTP_SSL", server)
+    return server

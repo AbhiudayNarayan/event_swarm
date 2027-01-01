@@ -135,7 +135,7 @@ def test_csv_and_excel_uploads_work(client, ai):
     ):
         response = upload(client, name, content)
         assert response.status_code == 200, response.text
-        assert response.json()["preview"][0]["body"] == "Hello आशा वर्मा"
+        assert response.json()["recipients"][0]["body"] == "Hello आशा वर्मा"
 
 
 def test_bad_uploads_are_refused(client):

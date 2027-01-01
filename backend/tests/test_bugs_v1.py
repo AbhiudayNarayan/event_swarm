@@ -1,12 +1,7 @@
-"""One test for each Stage 1 bug, written before the fix.
-
-strict=True turns a test red as soon as its bug is fixed, as a reminder to remove the mark.
-"""
+"""One test for each Stage 1 bug in version 1. Each was written and seen failing before its fix."""
 
 import json
 from pathlib import Path
-
-import pytest
 
 SAMPLE = Path(__file__).parent.parent / "sample_data" / "sample_schedule.json"
 
@@ -44,28 +39,28 @@ def test_b05_upload_name_cannot_reach_another_file(client, tmp_path, monkeypatch
     assert victim.read_text() == "original"
 
 
-@pytest.mark.xfail(strict=True, reason="B06")
 def test_b06_blank_session_name_changes_nothing(client, event, ai, sessions):
     ai.reply = plan(
         agents_firing=["scheduler_agent"],
-        scheduler_payload={"action": "mark_cancelled", "event_id": "", "event_name": ""},
+        scheduler_payload={"action": "cancel", "event_id": "", "event_name": ""},
     )
-    client.post("/api/swarm/chat", json={"message": "cancel it"})
+    body = client.post("/api/swarm/chat", json={"message": "cancel it"}).json()
+    assert "Which session do you mean?" in body["display_message"]
     assert [s["status"] for s in sessions().values()] == ["upcoming"] * 4
 
 
-@pytest.mark.xfail(strict=True, reason="B07")
 def test_b07_empty_role_does_not_become_everyone(client, event, ai):
     ai.reply = lambda messages: (
         plan(
             agents_firing=["email_agent"],
             email_payload={"filter_role": "judge", "body_instruction": "Be early"},
         )
-        if "Orchestrator" in messages[0][1]
+        if "return a plan" in messages[0][1]
         else "Hello {name}"
     )
     body = client.post("/api/swarm/chat", json={"message": "email the judges"}).json()
-    assert body["email_drafts"] == []
+    assert body["email_batch"] is None
+    assert "No judges" in body["display_message"]
 
 
 def test_b09_sample_schedule_has_three_conflicts():

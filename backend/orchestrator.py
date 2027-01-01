@@ -7,7 +7,6 @@ from langgraph.graph import END, START, StateGraph
 from agents.content_agent import run_content_agent
 
 from agents.scheduler_agent import run_scheduler_agent
-from agents.qa_agent import run_qa_agent
 from state import SwarmState
 
 
@@ -31,12 +30,12 @@ def _append_log(
     )
 
 
-def content_node(state: SwarmState) -> SwarmState:
+async def content_node(state: SwarmState) -> SwarmState:
     new_state: SwarmState = deepcopy(state)
     _append_log(new_state, "content", "running", "Starting content generation.")
 
     try:
-        result: Dict[str, Any] = run_content_agent(
+        result: Dict[str, Any] = await run_content_agent(
             event_name=new_state["event_name"],
             raw_text=new_state["raw_text"],
             target_audience=new_state["target_audience"],
@@ -62,12 +61,12 @@ def content_node(state: SwarmState) -> SwarmState:
     return new_state
 
 
-def scheduler_node(state: SwarmState) -> SwarmState:
+async def scheduler_node(state: SwarmState) -> SwarmState:
     new_state: SwarmState = deepcopy(state)
     _append_log(new_state, "scheduler", "running", "Starting schedule analysis.")
 
     try:
-        result: Dict[str, Any] = run_scheduler_agent(new_state["events"])
+        result: Dict[str, Any] = await run_scheduler_agent(new_state["events"])
 
         # Prefer resolved schedule when available
         schedule = result.get("resolved_schedule") or result.get("original_schedule") or new_state["events"]
@@ -105,27 +104,21 @@ def scheduler_node(state: SwarmState) -> SwarmState:
     return new_state
 
 
-def email_node(state: SwarmState) -> SwarmState:
+async def email_node(state: SwarmState) -> SwarmState:
     new_state: SwarmState = deepcopy(state)
     _append_log(new_state, "email", "running", "Starting email preparation.")
 
     try:
         from agents.email_agent import run
 
-        result: Dict[str, Any] = run(
-            new_state["participants"],
-            new_state["email_template"],
+        result: Dict[str, Any] = await run(
+            new_state["participants"], new_state["email_template"], new_state["event_name"]
         )
         new_state["email_results"] = result
         new_state["last_agent"] = "email"
 
-        status = result.get("status", "success")
-        total = result.get("total_processed", 0)
         _append_log(
-            new_state,
-            "email",
-            "success",
-            f"Email agent prepared {total} emails with status={status}.",
+            new_state, "email", "success", f"Drafted {len(result['drafts'])} emails. Nothing was sent."
         )
     except Exception as e:
         _append_log(
@@ -133,47 +126,6 @@ def email_node(state: SwarmState) -> SwarmState:
             "email",
             "error",
             f"Error in email agent: {e}",
-        )
-
-    return new_state
-
-
-def qa_node(state: SwarmState) -> SwarmState:
-    """
-    Standalone Q&A node that can answer participant questions
-    using the current swarm state as context.
-    This node is not wired into the main swarm flow and is
-    intended to be called directly when needed.
-    """
-    new_state: SwarmState = deepcopy(state)
-
-    question = ""
-    try:
-        # Find the most recent user-style message if present
-        messages = new_state.get("messages", []) or []
-        if messages:
-            last = messages[-1]
-            question = last.get("content", "") or last.get("text", "") or ""
-    except Exception:
-        question = ""
-
-    context = {
-        "event_name": new_state.get("event_name", ""),
-        "schedule": new_state.get("schedule", []),
-        "generated_posts": new_state.get("generated_posts", {}),
-    }
-
-    if question:
-        qa_result: Dict[str, Any] = run_qa_agent(question, context)
-        answer = qa_result.get("answer", "")
-        new_state.setdefault("messages", [])
-        new_state["messages"].append(
-            {
-                "role": "assistant",
-                "agent": "qa",
-                "content": answer,
-                "timestamp": _now_iso(),
-            }
         )
 
     return new_state
@@ -191,7 +143,6 @@ graph = StateGraph(SwarmState)
 graph.add_node("content", content_node)
 graph.add_node("scheduler", scheduler_node)
 graph.add_node("email", email_node)
-graph.add_node("qa", qa_node)
 
 graph.add_edge(START, "content")
 graph.add_edge("content", "scheduler")
