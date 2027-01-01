@@ -56,14 +56,12 @@ EL Swarm orchestrates **7 specialized GPT‑4o agents** through a single LangGra
 
 ### 1) Backend (FastAPI)
 
-```bash
-cd backend
-python -m venv .venv
-# Windows: .\.venv\Scripts\activate
-# macOS/Linux:
-source .venv/bin/activate
+You need [uv](https://docs.astral.sh/uv/) and Docker.
 
-pip install -r requirements.txt
+```bash
+docker run -d --name el-swarm-mongo -p 27017:27017 -v el-swarm-data:/data/db mongo:8
+cd backend
+uv sync
 ```
 
 Create `backend/.env`:
@@ -77,7 +75,13 @@ MONGODB_DB=event_swarm
 Run the API:
 
 ```bash
-uvicorn main:app --reload --host 0.0.0.0 --port 8000
+uv run python -m uvicorn main:app --reload --port 8000
+```
+
+Run the tests (they start their own MongoDB and never use the internet):
+
+```bash
+uv run python -m pytest -q
 ```
 
 ### 2) Frontend (React)

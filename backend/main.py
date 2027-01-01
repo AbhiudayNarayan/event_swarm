@@ -83,10 +83,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-from fastapi.staticfiles import StaticFiles
-
-app.mount("/uploads", StaticFiles(directory="uploads"), name="uploads")
-
 
 @app.websocket("/ws/swarm")
 async def websocket_swarm(websocket: WebSocket):
@@ -121,7 +117,7 @@ async def save_participants(request: Request):
     body = await request.json()
     participants = body.get("participants", [])
     db = get_db()
-    result = await db.events.update_one({"is_active": True}, {"$set": {"participants": participants}})
+    await db.events.update_one({"is_active": True}, {"$set": {"participants": participants}})
     # Refresh app state
     updated = await db.events.find_one({"is_active": True})
     if updated:
@@ -173,7 +169,7 @@ async def budget_setup(request: Request):
 
 @app.post("/api/budget/expense")
 async def add_budget_expense(request: Request):
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     body = await request.json()
     name = body.get("name", "")
@@ -262,7 +258,7 @@ async def budget_analyse():
         total_budget=budget.get("total", 0),
         allocations=budget.get("allocations", {}),
     )
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     result["timestamp"] = datetime.now(timezone.utc).isoformat()
     db = get_db()
@@ -322,7 +318,7 @@ async def logistics_seed():
     if existing > 0:
         return {"seeded": False, "message": "Items already exist", "count": existing}
 
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     schedule = ev.get("schedule", [])
     rooms = list({e.get("room", "") for e in schedule if e.get("room")})
@@ -368,7 +364,7 @@ async def update_logistics_item(item_id: str, request: Request):
 
 @app.post("/api/logistics/issue")
 async def create_logistics_issue(request: Request):
-    from datetime import datetime, timezone
+    from datetime import datetime
     from agents.logistics_agent import suggest_issue_resolution
 
     body = await request.json()
@@ -401,7 +397,7 @@ async def create_logistics_issue(request: Request):
 @app.put("/api/logistics/issue/{issue_id}")
 async def update_logistics_issue(issue_id: str, request: Request):
     from bson import ObjectId
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     body = await request.json()
     if body.get("status", "").lower() == "resolved":
@@ -414,7 +410,7 @@ async def update_logistics_issue(issue_id: str, request: Request):
 @app.post("/api/logistics/analyse")
 async def logistics_analyse():
     from agents.logistics_agent import run_logistics_agent
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     ev = getattr(app.state, "active_event", None) or {}
     event_id = ev.get("event_id", "")
@@ -719,7 +715,7 @@ async def swarm_run_endpoint(payload: SwarmRequest):
             "changes": result.get("changes", []),
         }
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 @app.post("/api/qa")
@@ -733,7 +729,7 @@ async def qa_endpoint(payload: QARequest):
         result = run_qa_agent(payload.question, context)
         return result
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 class EmailSendRequest(BaseModel):
@@ -783,9 +779,6 @@ async def email_send_endpoint(payload: EmailSendRequest):
         from fastapi.responses import JSONResponse
 
         return JSONResponse(status_code=500, content={"error": str(e)})
-
-
-from datetime import datetime
 
 
 class TrackerLoadRequest(BaseModel):
@@ -1161,7 +1154,7 @@ async def swarm_scenario_endpoint(payload: ScenarioRequest):
             "changes": result.get("changes", []),
         }
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 @app.get("/api/sample-data/schedule")
@@ -1431,9 +1424,6 @@ def _build_agent_context(event: Dict) -> str:
             role_counts[r] = role_counts.get(r, 0) + 1
 
     # Next upcoming event
-    from datetime import datetime
-
-    now_str = datetime.now().strftime("%H:%M")
 
     upcoming = [
         e for e in schedule if isinstance(e, dict) and e.get("status") in ("upcoming", "scheduled", "")
@@ -1664,7 +1654,8 @@ def _parse_schedule(raw: str) -> List[Dict]:
 
 def _parse_participants(csv_text: str) -> List[Dict]:
     """CSV DictReader first, GPT-4o fallback."""
-    import io, csv as csvlib
+    import io
+    import csv as csvlib
 
     participants: List[Dict] = []
     try:
@@ -1767,7 +1758,6 @@ async def save_setup_context(
     existing = (await _db_load_event(event_id)) or {}
 
     # Date range
-    start_date = event_date  # kept for backward compat (single date)
     total_days_val = existing.get("dates", {}).get("total_days", 1)
 
     hashtag_list = [h.strip() for h in hashtags.replace(",", " ").split() if h.strip()]
@@ -1973,7 +1963,7 @@ async def swarm_chat(payload: ChatRequest):
         return await _swarm_chat_inner(payload)
     except Exception as exc:
         print(f"[swarm_chat] UNHANDLED ERROR:\n{_tb.format_exc()}")
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
 async def _swarm_chat_inner(payload: ChatRequest):
@@ -1999,8 +1989,6 @@ async def _swarm_chat_inner(payload: ChatRequest):
     context_block = _build_agent_context(ev)
     schedule = _normalize_schedule(ev.get("schedule", []))
     pax = ev.get("participants", [])
-    sponsors = ev.get("sponsors", [])
-    email_tmpl = ev.get("email_template", "Hi {name}, here is an update from {event_name}.")
 
     # Build Participant Map dynamically
     pax_map = _build_participant_schedule_map(schedule, pax)
@@ -2193,7 +2181,7 @@ RULES:
     email_drafts: List[Dict] = []
     final_response_fields: Dict[str, Any] = {}
 
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     # Push orchestrator is done deciding
     await swarm_stream.push(
@@ -2302,7 +2290,7 @@ RULES:
                     }
                 else:
                     results["scheduler"] = {
-                        "summary": f"Identified delay but couldn't find target event in schedule.",
+                        "summary": "Identified delay but couldn't find target event in schedule.",
                         "changes": [],
                         "error": None,
                     }

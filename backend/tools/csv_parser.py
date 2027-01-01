@@ -50,7 +50,7 @@ def parse_participants(file_path: str) -> Dict[str, Any]:
     participants: List[Dict[str, Any]] = []
     filtered_invalid = 0
 
-    for name, email, team, role, college in zip(names, emails, team_names, roles, colleges):
+    for name, email, team, role, college in zip(names, emails, team_names, roles, colleges, strict=True):
         if not _is_valid_email(email):
             filtered_invalid += 1
             continue

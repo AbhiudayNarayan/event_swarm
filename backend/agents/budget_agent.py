@@ -1,6 +1,6 @@
 """Budget Tracking Agent — GPT-4o-powered expense analysis and categorisation."""
 
-import os, json
+import json
 from dotenv import load_dotenv
 from langchain_openai import ChatOpenAI
 from langchain_core.messages import SystemMessage, HumanMessage
