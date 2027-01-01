@@ -35,16 +35,6 @@ addopts = "--strict-markers"
 
 [tool.ruff]
 line-length = 110
-# Old experiments, deleted in S1-T12.
-extend-exclude = [
-    "test_base.py",
-    "test_gemini.py",
-    "test_gemini_direct.py",
-    "test_imagen.py",
-    "test_models.py",
-    "test_models_methods.py",
-    "test_models_new.py",
-]
 
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F", "B", "ASYNC"]

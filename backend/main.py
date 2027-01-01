@@ -40,6 +40,7 @@ from agents.scheduler_agent import run_scheduler_agent
 from orchestrator import swarm_app
 from state import SwarmState
 from tools.conflict_checker import find_conflicts
+from tools.csv_safe import write_csv
 from tools.uploads import decode_text, read_limited, read_people_table
 
 
@@ -277,21 +278,9 @@ async def budget_analyse():
 async def budget_export():
     ev = await _db_get_active_event() or {}
     expenses = ev.get("budget", {}).get("expenses", [])
-    lines = ["name,amount,category,vendor,date,notes"]
-    for e in expenses:
-        lines.append(
-            ",".join(
-                [
-                    str(e.get("name", "")),
-                    str(e.get("amount", "")),
-                    str(e.get("category", "")),
-                    str(e.get("vendor", "")),
-                    str(e.get("date", "")),
-                    str(e.get("notes", "")).replace(",", ";"),
-                ]
-            )
-        )
-    return {"csv": "\n".join(lines), "count": len(expenses)}
+    columns = ["name", "amount", "category", "vendor", "date", "notes"]
+    rows = [[expense.get(column, "") for column in columns] for expense in expenses]
+    return {"csv": write_csv([columns, *rows]), "count": len(expenses)}
 
 
 # ════════════════════════════════════════════════════════════════

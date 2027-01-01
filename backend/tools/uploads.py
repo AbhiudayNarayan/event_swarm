@@ -1,11 +1,12 @@
 """Read uploaded files in memory. The name a browser sends is never used as a path."""
 
-import csv
 import io
 import zipfile
 from typing import Any
 
 from fastapi import HTTPException, UploadFile
+
+from tools.csv_safe import read_csv
 
 MAX_BYTES = 5 * 1024 * 1024
 MAX_UNPACKED_BYTES = 50 * 1024 * 1024
@@ -32,7 +33,7 @@ async def read_people_table(file: UploadFile) -> list[dict[str, str]]:
     name = (file.filename or "").lower()
     content = await read_limited(file)
     if name.endswith(".csv"):
-        rows = list(csv.reader(io.StringIO(decode_text(content), newline="")))
+        rows = read_csv(decode_text(content))
     elif name.endswith(".xlsx"):
         rows = _xlsx_rows(content)
     else:

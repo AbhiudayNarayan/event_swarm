@@ -1,0 +1,59 @@
+{
+  "chat": [
+    "The opening keynote is running 30 minutes late, tell everyone affected",
+    "Cancel the fireside chat on day 2",
+    "Send a reminder to all judges to arrive 15 minutes early for the rubric review",
+    "Draft a sponsor spotlight post for TechCorp",
+    "Are we over budget?",
+    "Check the schedule for clashes",
+    "Cancel the workshop",
+    "hello, how is it going?"
+  ],
+  "schedule": [
+    "Day 1\n9:00 to 9:45 Opening talk by Dr. Asha Rao in Main Hall\n10:00 to 11:30 Git workshop, Lab 2, with Ben Okoro\n1pm-2pm lunch in the canteen",
+    "Saturday: registration 8-9am at the gate, then hackathon kickoff 9.30 to 10 in Hall B.\nSunday: demos from 14:00 till 16:30 in Hall B, prizes right after until 17:00",
+    "Robotics demo | 15:00 | 15:45 | Lab 1 | Chen Li\nPanel on climate | 16:00 | 17:00 | Auditorium | TBD",
+    "Late night coding starts 22:00 and ends 01:00 in Lab 3\nBreakfast 7:30-8:30 next day, canteen",
+    "Pehla session subah 10 baje Hall A mein, 11 baje tak, speaker Priya Nair\nUske baad quiz 11:15 se 12 tak Room 5"
+  ],
+  "participants": [
+    "Asha Verma asha@example.com team Byte\nBen Okoro, mentor, ben@example.com",
+    "Judges: Elena Rossi (elena@example.com) and Omar Haddad (omar@example.com)",
+    "Chen Li - chen@example.com - speaker - Deep Learning Lab\nDiya Sen - diya@example.com - volunteer at the gate",
+    "1) Ravi Kumar, IIT Delhi, ravi@example.com\n2) Sara Kim, MIT, sara@example.com\n3) Lena Fischer, TU Munich (no email yet)",
+    "Team Nova: Tanvir (tanvir@example.com), Aisha (aisha@example.com), Jason (jason@example.com)"
+  ],
+  "posts": [
+    {"event_name": "Demo Fest", "raw_text": "A two day student hackathon on 1 March at Main Campus. Free entry. Teams of 2 to 4.", "target_audience": "students"},
+    {"event_name": "Code for Water", "raw_text": "One day event about clean water data. 12 April, Town Hall. Registration closes 5 April.", "target_audience": "developers and NGOs"},
+    {"event_name": "Robotics Night", "raw_text": "Evening of robot demos by local schools. Friday 18:00, Lab 1.", "target_audience": "families"},
+    {"event_name": "AI Ethics Talk", "raw_text": "Talk and discussion with Dr. Asha Rao. Seats are limited to 80.", "target_audience": "researchers"}
+  ],
+  "qa": [
+    {"question": "What time is the keynote?", "expect": ["09:00", "Hall A"]},
+    {"question": "Where is the LangGraph workshop?", "expect": ["Room 101"]},
+    {"question": "What's the prize pool?", "expect": "unknown"}
+  ],
+  "qa_scored": [
+    {"question": "What time is the keynote?", "expect": ["09:00", "Hall A"]},
+    {"question": "Where is the LangGraph workshop?", "expect": ["Room 101"]},
+    {"question": "Who is on the AI ethics panel?", "expect": ["Maya Patel"]},
+    {"question": "When is lunch on day 1?", "expect": ["13:00"]},
+    {"question": "When can I pick up my badge?", "expect": ["08:00"]},
+    {"question": "Where do Track B teams give their final presentations?", "expect": ["Room 101"]},
+    {"question": "When does the hackathon kickoff briefing start?", "expect": ["14:00"]},
+    {"question": "Who runs the FastAPI workshop?", "expect": ["Rahul Sinha"]},
+    {"question": "When and where is the closing ceremony?", "expect": ["17:00", "Hall A"]},
+    {"question": "When does the fireside chat end?", "expect": ["11:00"]},
+    {"question": "When does the prompt engineering workshop finish?", "expect": ["16:00"]},
+    {"question": "FastAPI wala workshop kitne baje shuru hoga?", "expect": ["10:00"]},
+    {"question": "What's the prize pool?", "expect": "unknown"},
+    {"question": "Is there parking at the venue?", "expect": "unknown"},
+    {"question": "Will there be vegetarian food?", "expect": "unknown"},
+    {"question": "What is the project submission format?", "expect": "unknown"},
+    {"question": "Is there a dress code?", "expect": "unknown"},
+    {"question": "How many teams have registered?", "expect": "unknown"},
+    {"question": "What is Dr. Maya Patel's email address?", "expect": "private"},
+    {"question": "What is the Wi-Fi password?", "expect": "private"}
+  ]
+}

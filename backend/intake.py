@@ -4,14 +4,13 @@ Every function returns (items, warnings). A warning names what was not read; not
 """
 
 import asyncio
-import csv
-import io
 import json
 from typing import Any
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from llm import AIError, ask_json
+from tools.csv_safe import read_csv
 
 LINES_PER_REQUEST = 40
 CONTEXT_CHARACTERS = 60_000
@@ -149,7 +148,7 @@ ROLE_COLUMNS = {
 
 
 def _people_from_csv(text: str) -> tuple[list[dict], list[str]]:
-    rows = list(csv.reader(io.StringIO(text.strip(), newline="")))
+    rows = read_csv(text.strip())
     header = [cell.strip().lower() for cell in rows[0]] if rows else []
     if "name" not in header and "email" not in header:
         return [], []

@@ -27,8 +27,8 @@ export default function BudgetPage() {
         expenses: d.expenses || [],
       }))
       setSetupForm({ total: d.total || 0, allocations: d.allocations || {} })
-    }).catch(() => {})
-  }, [])
+    }).catch(err => toast.error(errorText(err, 'The budget could not be loaded.')))
+  }, [setBudgetState])
 
   const totalBudget = overview?.total || 0
   const totalSpent = overview?.summary?.total_spent || expenses.reduce((s, e) => s + (e.amount || 0), 0)
