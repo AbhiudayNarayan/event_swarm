@@ -7,10 +7,7 @@ from langchain_core.messages import SystemMessage, HumanMessage
 
 load_dotenv()
 
-CATEGORIES = [
-    "Venue", "Catering", "Tech", "Marketing",
-    "Prizes", "Transport", "Accommodation", "Misc"
-]
+CATEGORIES = ["Venue", "Catering", "Tech", "Marketing", "Prizes", "Transport", "Accommodation", "Misc"]
 
 
 def run_budget_agent(
@@ -41,15 +38,17 @@ def run_budget_agent(
 
     llm = ChatOpenAI(model="gpt-4o", temperature=0.3)
     messages = [
-        SystemMessage(content=(
-            "You are an expert event budget analyst. "
-            "Analyse the budget data provided and return a JSON object with exactly these keys:\n"
-            '{"insights": "markdown summary of budget health", '
-            '"alerts": ["list of overrun warnings"], '
-            '"suggestions": ["list of reallocation ideas"]}\n'
-            "Be concise: max 6 sentences for insights, max 5 alerts, max 5 suggestions. "
-            "Return ONLY the raw JSON, no markdown fences."
-        )),
+        SystemMessage(
+            content=(
+                "You are an expert event budget analyst. "
+                "Analyse the budget data provided and return a JSON object with exactly these keys:\n"
+                '{"insights": "markdown summary of budget health", '
+                '"alerts": ["list of overrun warnings"], '
+                '"suggestions": ["list of reallocation ideas"]}\n'
+                "Be concise: max 6 sentences for insights, max 5 alerts, max 5 suggestions. "
+                "Return ONLY the raw JSON, no markdown fences."
+            )
+        ),
         HumanMessage(content=json.dumps(prompt_data, default=str)),
     ]
     resp = llm.invoke(messages)
@@ -69,10 +68,12 @@ def auto_categorise_expense(description: str, amount: float) -> str:
 
     llm = ChatOpenAI(model="gpt-4o", temperature=0)
     messages = [
-        SystemMessage(content=(
-            f"Classify this expense into EXACTLY one of: {', '.join(CATEGORIES)}. "
-            "Return ONLY the category name, nothing else."
-        )),
+        SystemMessage(
+            content=(
+                f"Classify this expense into EXACTLY one of: {', '.join(CATEGORIES)}. "
+                "Return ONLY the category name, nothing else."
+            )
+        ),
         HumanMessage(content=f"Expense: {description} — Amount: {amount}"),
     ]
     resp = llm.invoke(messages)

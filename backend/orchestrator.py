@@ -139,44 +139,44 @@ def email_node(state: SwarmState) -> SwarmState:
 
 
 def qa_node(state: SwarmState) -> SwarmState:
-  """
-  Standalone Q&A node that can answer participant questions
-  using the current swarm state as context.
-  This node is not wired into the main swarm flow and is
-  intended to be called directly when needed.
-  """
-  new_state: SwarmState = deepcopy(state)
+    """
+    Standalone Q&A node that can answer participant questions
+    using the current swarm state as context.
+    This node is not wired into the main swarm flow and is
+    intended to be called directly when needed.
+    """
+    new_state: SwarmState = deepcopy(state)
 
-  question = ""
-  try:
-      # Find the most recent user-style message if present
-      messages = new_state.get("messages", []) or []
-      if messages:
-          last = messages[-1]
-          question = last.get("content", "") or last.get("text", "") or ""
-  except Exception:
-      question = ""
+    question = ""
+    try:
+        # Find the most recent user-style message if present
+        messages = new_state.get("messages", []) or []
+        if messages:
+            last = messages[-1]
+            question = last.get("content", "") or last.get("text", "") or ""
+    except Exception:
+        question = ""
 
-  context = {
-      "event_name": new_state.get("event_name", ""),
-      "schedule": new_state.get("schedule", []),
-      "generated_posts": new_state.get("generated_posts", {}),
-  }
+    context = {
+        "event_name": new_state.get("event_name", ""),
+        "schedule": new_state.get("schedule", []),
+        "generated_posts": new_state.get("generated_posts", {}),
+    }
 
-  if question:
-      qa_result: Dict[str, Any] = run_qa_agent(question, context)
-      answer = qa_result.get("answer", "")
-      new_state.setdefault("messages", [])
-      new_state["messages"].append(
-          {
-              "role": "assistant",
-              "agent": "qa",
-              "content": answer,
-              "timestamp": _now_iso(),
-          }
-      )
+    if question:
+        qa_result: Dict[str, Any] = run_qa_agent(question, context)
+        answer = qa_result.get("answer", "")
+        new_state.setdefault("messages", [])
+        new_state["messages"].append(
+            {
+                "role": "assistant",
+                "agent": "qa",
+                "content": answer,
+                "timestamp": _now_iso(),
+            }
+        )
 
-  return new_state
+    return new_state
 
 
 def _scheduler_decision(state: SwarmState) -> str:
@@ -208,4 +208,3 @@ graph.add_conditional_edges(
 graph.add_edge("email", END)
 
 swarm_app = graph.compile()
-

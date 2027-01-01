@@ -12,21 +12,21 @@ load_dotenv()
 
 # region debug-log
 def _debug_log(hypothesis_id: str, location: str, message: str, data: Dict[str, Any]) -> None:
-  try:
-      payload = {
-          "sessionId": "f612a6",
-          "runId": "pre-fix",
-          "hypothesisId": hypothesis_id,
-          "location": location,
-          "message": message,
-          "data": data,
-          "timestamp": int(time.time() * 1000),
-      }
-      with open("debug-f612a6.log", "a", encoding="utf-8") as f:
-          f.write(json.dumps(payload) + "\n")
-  except Exception:
-      # Logging must never break the agent
-      pass
+    try:
+        payload = {
+            "sessionId": "f612a6",
+            "runId": "pre-fix",
+            "hypothesisId": hypothesis_id,
+            "location": location,
+            "message": message,
+            "data": data,
+            "timestamp": int(time.time() * 1000),
+        }
+        with open("debug-f612a6.log", "a", encoding="utf-8") as f:
+            f.write(json.dumps(payload) + "\n")
+    except Exception:
+        # Logging must never break the agent
+        pass
 
 
 # endregion
@@ -116,7 +116,4 @@ def run_qa_agent(question: str, context: Dict[str, Any]) -> Dict[str, str]:
             "run_qa_agent exception",
             {"error_type": type(e).__name__, "error_message": str(e)[:200]},
         )
-        return {
-            "answer": f"Sorry, something went wrong while answering your question: {e}"
-        }
-
+        return {"answer": f"Sorry, something went wrong while answering your question: {e}"}

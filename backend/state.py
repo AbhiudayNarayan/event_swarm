@@ -23,4 +23,3 @@ class SwarmState(TypedDict):
     last_agent: str
     messages: List[Dict[str, Any]]
     activity_log: List[ActivityLogEntry]
-

@@ -90,4 +90,3 @@ def run_scheduler_agent(events: List[Dict[str, Any]]) -> Dict[str, Any]:
         }
     except Exception as e:
         return {"status": "error", "message": str(e)}
-

@@ -35,8 +35,7 @@ def check_conflicts(events: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
             try:
                 if not all(
-                    k in e1 and k in e2
-                    for k in ("start_time", "end_time", "room", "speaker", "name")
+                    k in e1 and k in e2 for k in ("start_time", "end_time", "room", "speaker", "name")
                 ):
                     continue
 
@@ -86,4 +85,3 @@ def check_conflicts(events: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
                 continue
 
     return conflicts
-

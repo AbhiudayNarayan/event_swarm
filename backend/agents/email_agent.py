@@ -18,6 +18,7 @@ load_dotenv()
 # Helper Functions
 # ---------------------------------------------------------
 
+
 def is_valid_email(email: Any) -> bool:
     """
     Basic email validation.
@@ -51,46 +52,28 @@ def clean_value(value: Any, default: str = "") -> str:
     return value if value else default
 
 
-def replace_placeholders(
-    template: str,
-    name: str,
-    role: str,
-    team_name: str
-) -> str:
+def replace_placeholders(template: str, name: str, role: str, team_name: str) -> str:
     """
     Replace supported placeholders in an email template.
     """
 
-    return (
-        template
-        .replace("{name}", name)
-        .replace("{role}", role)
-        .replace("{team_name}", team_name)
-    )
+    return template.replace("{name}", name).replace("{role}", role).replace("{team_name}", team_name)
 
 
-def create_llm(
-    model: str = "gpt-4o",
-    temperature: float = 0.7
-) -> ChatOpenAI:
+def create_llm(model: str = "gpt-4o", temperature: float = 0.7) -> ChatOpenAI:
     """
     Create and return the LangChain OpenAI chat model.
     """
 
-    return ChatOpenAI(
-        model=model,
-        temperature=temperature
-    )
+    return ChatOpenAI(model=model, temperature=temperature)
 
 
 # ---------------------------------------------------------
 # Main Email Segmentation + Personalization Function
 # ---------------------------------------------------------
 
-def run(
-    csv_path: str,
-    email_template: str
-) -> Dict[str, Any]:
+
+def run(csv_path: str, email_template: str) -> Dict[str, Any]:
     """
     Read participant information from a CSV file, segment users
     by role, generate role-specific email templates using GPT,
@@ -108,35 +91,21 @@ def run(
     # -----------------------------------------------------
 
     try:
-        df = pd.read_csv(
-            csv_path,
-            on_bad_lines="skip"
-        )
+        df = pd.read_csv(csv_path, on_bad_lines="skip")
 
     except Exception as first_error:
-
         try:
             # Fallback for older pandas versions
-            df = pd.read_csv(
-                csv_path,
-                error_bad_lines=False
-            )
+            df = pd.read_csv(csv_path, error_bad_lines=False)
 
         except Exception as second_error:
-            raise ValueError(
-                f"Failed to read CSV file: {first_error}"
-            ) from second_error
+            raise ValueError(f"Failed to read CSV file: {first_error}") from second_error
 
     # -----------------------------------------------------
     # 2. Ensure Required Columns Exist
     # -----------------------------------------------------
 
-    required_columns = [
-        "name",
-        "email",
-        "role",
-        "team_name"
-    ]
+    required_columns = ["name", "email", "role", "team_name"]
 
     for column in required_columns:
         if column not in df.columns:
@@ -149,7 +118,6 @@ def run(
     valid_rows = []
 
     for _, row in df.iterrows():
-
         email = clean_value(row["email"])
 
         if is_valid_email(email):
@@ -162,31 +130,19 @@ def run(
     if not valid_rows:
         return {
             "total_recipients": 0,
-            "segments": {
-                "participants": 0,
-                "mentors": 0,
-                "judges": 0
-            },
+            "segments": {"participants": 0, "mentors": 0, "judges": 0},
             "preview": [],
-            "status": "ready_to_send"
+            "status": "ready_to_send",
         }
 
     # -----------------------------------------------------
     # 5. Create Role-Based Segments
     # -----------------------------------------------------
 
-    segments = {
-        "participant": [],
-        "mentor": [],
-        "judge": []
-    }
+    segments = {"participant": [], "mentor": [], "judge": []}
 
     for row in valid_rows:
-
-        role = clean_value(
-            row["role"],
-            default="participant"
-        ).lower()
+        role = clean_value(row["role"], default="participant").lower()
 
         if role in segments:
             segments[role].append(row)
@@ -199,10 +155,7 @@ def run(
     # 6. Initialize LLM
     # -----------------------------------------------------
 
-    llm = create_llm(
-        model="gpt-4o",
-        temperature=0.7
-    )
+    llm = create_llm(model="gpt-4o", temperature=0.7)
 
     system_prompt = """
 You are an event communications assistant.
@@ -234,7 +187,6 @@ Rules:
     segment_templates: Dict[str, str] = {}
 
     for role_key, rows in segments.items():
-
         if not rows:
             continue
 
@@ -248,21 +200,9 @@ Rewrite this template for the specified audience.
 """
 
         try:
+            response = llm.invoke([SystemMessage(content=system_prompt), HumanMessage(content=user_prompt)])
 
-            response = llm.invoke(
-                [
-                    SystemMessage(
-                        content=system_prompt
-                    ),
-                    HumanMessage(
-                        content=user_prompt
-                    )
-                ]
-            )
-
-            segment_templates[role_key] = (
-                response.content.strip()
-            )
+            segment_templates[role_key] = response.content.strip()
 
         except Exception:
             # Use original template if LLM fails
@@ -275,38 +215,21 @@ Rewrite this template for the specified audience.
     preview: List[Dict[str, Any]] = []
 
     for role_key, rows in segments.items():
-
         if not rows:
             continue
 
-        base_template = segment_templates.get(
-            role_key,
-            email_template
-        )
+        base_template = segment_templates.get(role_key, email_template)
 
         for row in rows:
+            name = clean_value(row["name"], default="Participant")
 
-            name = clean_value(
-                row["name"],
-                default="Participant"
-            )
+            actual_role = clean_value(row["role"], default=role_key)
 
-            actual_role = clean_value(
-                row["role"],
-                default=role_key
-            )
-
-            team_name = clean_value(
-                row["team_name"],
-                default="your team"
-            )
+            team_name = clean_value(row["team_name"], default="your team")
 
             # Replace placeholders
             body = replace_placeholders(
-                template=base_template,
-                name=name,
-                role=actual_role,
-                team_name=team_name
+                template=base_template, name=name, role=actual_role, team_name=team_name
             )
 
             preview.append(
@@ -315,11 +238,8 @@ Rewrite this template for the specified audience.
                     "email": clean_value(row["email"]),
                     "role": actual_role,
                     "team_name": team_name,
-                    "subject": (
-                        f"Important Update for "
-                        f"{name} | Neurathon '26"
-                    ),
-                    "body": body
+                    "subject": (f"Important Update for {name} | Neurathon '26"),
+                    "body": body,
                 }
             )
 
@@ -329,22 +249,13 @@ Rewrite this template for the specified audience.
 
     return {
         "total_recipients": len(preview),
-
         "segments": {
-            "participants": len(
-                segments["participant"]
-            ),
-            "mentors": len(
-                segments["mentor"]
-            ),
-            "judges": len(
-                segments["judge"]
-            )
+            "participants": len(segments["participant"]),
+            "mentors": len(segments["mentor"]),
+            "judges": len(segments["judge"]),
         },
-
         "preview": preview,
-
-        "status": "ready_to_send"
+        "status": "ready_to_send",
     }
 
 
@@ -352,12 +263,13 @@ Rewrite this template for the specified audience.
 # Personalized Email Agent
 # =========================================================
 
+
 def run_email_agent(
     target_emails: List[str],
     participant_map: Dict[str, Dict[str, Any]],
     event_name: str,
     instruction: str,
-    content_context: Optional[Dict[str, Any]] = None
+    content_context: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
     Generate personalized email drafts for selected participants.
@@ -386,26 +298,17 @@ def run_email_agent(
     # 1. Initialize LLM
     # -----------------------------------------------------
 
-    llm = create_llm(
-        model="gpt-4o",
-        temperature=0.2
-    )
+    llm = create_llm(model="gpt-4o", temperature=0.2)
 
     # -----------------------------------------------------
     # 2. Select Target Participants
     # -----------------------------------------------------
 
     if target_emails == ["all"]:
-
         targets = participant_map
 
     else:
-
-        target_set = {
-            email.strip().lower()
-            for email in target_emails
-            if email and email.strip()
-        }
+        target_set = {email.strip().lower() for email in target_emails if email and email.strip()}
 
         targets = {
             email: profile
@@ -418,10 +321,7 @@ def run_email_agent(
     # -----------------------------------------------------
 
     if not targets:
-        return {
-            "drafts_created": 0,
-            "emails": []
-        }
+        return {"drafts_created": 0, "emails": []}
 
     # -----------------------------------------------------
     # 4. System Prompt
@@ -460,65 +360,36 @@ Rules:
     drafts: List[Dict[str, Any]] = []
 
     for email, profile in targets.items():
-
         # -------------------------------------------------
         # Participant Information
         # -------------------------------------------------
 
-        name = profile.get(
-            "name",
-            "Participant"
-        )
+        name = profile.get("name", "Participant")
 
-        role = profile.get(
-            "role",
-            "participant"
-        )
+        role = profile.get("role", "participant")
 
         # -------------------------------------------------
         # Build Schedule
         # -------------------------------------------------
 
-        events = profile.get(
-            "events",
-            []
-        )
+        events = profile.get("events", [])
 
         schedule_lines = []
 
         for event in events:
+            time = event.get("time", "")
 
-            time = event.get(
-                "time",
-                ""
-            )
+            event_name_value = event.get("name", "")
 
-            event_name_value = event.get(
-                "name",
-                ""
-            )
+            room = event.get("room", "")
 
-            room = event.get(
-                "room",
-                ""
-            )
-
-            schedule_lines.append(
-                f"- {time}: "
-                f"{event_name_value} @ {room}"
-            )
+            schedule_lines.append(f"- {time}: {event_name_value} @ {room}")
 
         if schedule_lines:
-
-            schedule_text = "\n".join(
-                schedule_lines
-            )
+            schedule_text = "\n".join(schedule_lines)
 
         else:
-
-            schedule_text = (
-                "You have no assigned events yet."
-            )
+            schedule_text = "You have no assigned events yet."
 
         # -------------------------------------------------
         # Build User Prompt
@@ -543,7 +414,6 @@ ANNOUNCEMENT / INSTRUCTION:
         # -------------------------------------------------
 
         if content_context:
-
             user_prompt += f"""
     
 Additional Context:
@@ -562,30 +432,14 @@ Write the personalized email body now.
         # -------------------------------------------------
 
         try:
-
-            response = llm.invoke(
-                [
-                    SystemMessage(
-                        content=system_prompt
-                    ),
-                    HumanMessage(
-                        content=user_prompt
-                    )
-                ]
-            )
+            response = llm.invoke([SystemMessage(content=system_prompt), HumanMessage(content=user_prompt)])
 
             body = response.content.strip()
 
         except Exception:
-
             # Fallback email
             body = (
-                f"Hi {name},\n\n"
-                f"{instruction}\n\n"
-                f"Your Schedule:\n"
-                f"{schedule_text}\n\n"
-                f"Best,\n"
-                f"{event_name} Team"
+                f"Hi {name},\n\n{instruction}\n\nYour Schedule:\n{schedule_text}\n\nBest,\n{event_name} Team"
             )
 
         # -------------------------------------------------
@@ -596,11 +450,9 @@ Write the personalized email body now.
             {
                 "email": email,
                 "name": name,
-                "subject": (
-                    f"Update from {event_name}"
-                ),
+                "subject": (f"Update from {event_name}"),
                 "body": body,
-                "status": "pending_approval"
+                "status": "pending_approval",
             }
         )
 
@@ -608,7 +460,4 @@ Write the personalized email body now.
     # 6. Return Drafts
     # -----------------------------------------------------
 
-    return {
-        "drafts_created": len(drafts),
-        "emails": drafts
-    }
+    return {"drafts_created": len(drafts), "emails": drafts}

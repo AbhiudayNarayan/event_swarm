@@ -13,6 +13,7 @@ from email.mime.multipart import MIMEMultipart
 import os
 
 from dotenv import load_dotenv
+
 load_dotenv()
 
 from db import get_db, serialize_doc, fresh_outputs
@@ -22,6 +23,7 @@ from agents.qa_agent import run_qa_agent
 from agents.scheduler_agent import run_scheduler_agent
 from orchestrator import swarm_app
 from state import SwarmState
+
 
 class SwarmStreamManager:
     def __init__(self):
@@ -41,7 +43,9 @@ class SwarmStreamManager:
             except Exception:
                 self.active = None
 
+
 swarm_stream = SwarmStreamManager()
+
 
 class ContentRequest(BaseModel):
     event_name: str
@@ -80,6 +84,7 @@ app.add_middleware(
 )
 
 from fastapi.staticfiles import StaticFiles
+
 app.mount("/uploads", StaticFiles(directory="uploads"), name="uploads")
 
 
@@ -111,17 +116,12 @@ async def content_endpoint(payload: ContentRequest):
         return {"status": "error", "message": str(e)}
 
 
-
-
 @app.post("/api/participants/save")
 async def save_participants(request: Request):
     body = await request.json()
     participants = body.get("participants", [])
     db = get_db()
-    result = await db.events.update_one(
-        {"is_active": True},
-        {"$set": {"participants": participants}}
-    )
+    result = await db.events.update_one({"is_active": True}, {"$set": {"participants": participants}})
     # Refresh app state
     updated = await db.events.find_one({"is_active": True})
     if updated:
@@ -133,6 +133,7 @@ async def save_participants(request: Request):
 # ════════════════════════════════════════════════════════════════
 # BUDGET AGENT ROUTES
 # ════════════════════════════════════════════════════════════════
+
 
 @app.get("/api/budget")
 async def get_budget():
@@ -147,7 +148,10 @@ async def get_budget():
         "total": budget.get("total", 0),
         "allocations": budget.get("allocations", {}),
         "expenses": expenses,
-        "summary": {"spent_by_category": spent_by_cat, "total_spent": sum(e.get("amount", 0) for e in expenses)},
+        "summary": {
+            "spent_by_category": spent_by_cat,
+            "total_spent": sum(e.get("amount", 0) for e in expenses),
+        },
     }
 
 
@@ -158,8 +162,7 @@ async def budget_setup(request: Request):
     allocations = body.get("allocations", {})
     db = get_db()
     await db.events.update_one(
-        {"is_active": True},
-        {"$set": {"budget.total": total, "budget.allocations": allocations}}
+        {"is_active": True}, {"$set": {"budget.total": total, "budget.allocations": allocations}}
     )
     updated = await db.events.find_one({"is_active": True})
     if updated:
@@ -171,6 +174,7 @@ async def budget_setup(request: Request):
 @app.post("/api/budget/expense")
 async def add_budget_expense(request: Request):
     from datetime import datetime, timezone
+
     body = await request.json()
     name = body.get("name", "")
     amount = body.get("amount", 0)
@@ -183,6 +187,7 @@ async def add_budget_expense(request: Request):
     auto_cat = ""
     if not category or category.lower() == "auto-detect":
         from agents.budget_agent import auto_categorise_expense
+
         category = auto_categorise_expense(name, amount)
         auto_cat = category
 
@@ -203,10 +208,7 @@ async def add_budget_expense(request: Request):
 
     db = get_db()
     await db.budget_entries.insert_one({**expense_doc, "_id": expense_doc["expense_id"]})
-    await db.events.update_one(
-        {"is_active": True},
-        {"$push": {"budget.expenses": expense_doc}}
-    )
+    await db.events.update_one({"is_active": True}, {"$push": {"budget.expenses": expense_doc}})
     updated = await db.events.find_one({"is_active": True})
     if updated:
         updated["_id"] = str(updated["_id"])
@@ -226,10 +228,7 @@ async def update_budget_expense(expense_id: str, request: Request):
         if e.get("expense_id") == expense_id:
             expenses[i] = {**e, **body}
             break
-    await db.events.update_one(
-        {"is_active": True},
-        {"$set": {"budget.expenses": expenses}}
-    )
+    await db.events.update_one({"is_active": True}, {"$set": {"budget.expenses": expenses}})
     updated = await db.events.find_one({"is_active": True})
     if updated:
         updated["_id"] = str(updated["_id"])
@@ -242,8 +241,7 @@ async def delete_budget_expense(expense_id: str):
     db = get_db()
     await db.budget_entries.delete_one({"_id": expense_id})
     await db.events.update_one(
-        {"is_active": True},
-        {"$pull": {"budget.expenses": {"expense_id": expense_id}}}
+        {"is_active": True}, {"$pull": {"budget.expenses": {"expense_id": expense_id}}}
     )
     updated = await db.events.find_one({"is_active": True})
     if updated:
@@ -255,6 +253,7 @@ async def delete_budget_expense(expense_id: str):
 @app.post("/api/budget/analyse")
 async def budget_analyse():
     from agents.budget_agent import run_budget_agent
+
     ev = getattr(app.state, "active_event", None) or {}
     budget = ev.get("budget", {})
     result = run_budget_agent(
@@ -264,12 +263,10 @@ async def budget_analyse():
         allocations=budget.get("allocations", {}),
     )
     from datetime import datetime, timezone
+
     result["timestamp"] = datetime.now(timezone.utc).isoformat()
     db = get_db()
-    await db.events.update_one(
-        {"is_active": True},
-        {"$push": {"outputs.budget_analyses": result}}
-    )
+    await db.events.update_one({"is_active": True}, {"$push": {"outputs.budget_analyses": result}})
     updated = await db.events.find_one({"is_active": True})
     if updated:
         updated["_id"] = str(updated["_id"])
@@ -283,20 +280,25 @@ async def budget_export():
     expenses = ev.get("budget", {}).get("expenses", [])
     lines = ["name,amount,category,vendor,date,notes"]
     for e in expenses:
-        lines.append(",".join([
-            str(e.get("name", "")),
-            str(e.get("amount", "")),
-            str(e.get("category", "")),
-            str(e.get("vendor", "")),
-            str(e.get("date", "")),
-            str(e.get("notes", "")).replace(",", ";"),
-        ]))
+        lines.append(
+            ",".join(
+                [
+                    str(e.get("name", "")),
+                    str(e.get("amount", "")),
+                    str(e.get("category", "")),
+                    str(e.get("vendor", "")),
+                    str(e.get("date", "")),
+                    str(e.get("notes", "")).replace(",", ";"),
+                ]
+            )
+        )
     return {"csv": "\n".join(lines), "count": len(expenses)}
 
 
 # ════════════════════════════════════════════════════════════════
 # LOGISTICS AGENT ROUTES
 # ════════════════════════════════════════════════════════════════
+
 
 @app.get("/api/logistics")
 async def get_logistics():
@@ -321,23 +323,34 @@ async def logistics_seed():
         return {"seeded": False, "message": "Items already exist", "count": existing}
 
     from datetime import datetime, timezone
+
     schedule = ev.get("schedule", [])
     rooms = list({e.get("room", "") for e in schedule if e.get("room")})
-    default_equipment = ["Projector", "Microphone", "Whiteboard", "Seating", "WiFi Router", "Lighting", "Extension Cords"]
+    default_equipment = [
+        "Projector",
+        "Microphone",
+        "Whiteboard",
+        "Seating",
+        "WiFi Router",
+        "Lighting",
+        "Extension Cords",
+    ]
     docs = []
     for room in rooms:
         for eq in default_equipment:
-            docs.append({
-                "event_id": event_id,
-                "type": "equipment",
-                "name": eq,
-                "room": room,
-                "status": "Pending",
-                "assigned_to": "",
-                "eta": "",
-                "notes": "",
-                "created_at": datetime.now(timezone.utc).isoformat(),
-            })
+            docs.append(
+                {
+                    "event_id": event_id,
+                    "type": "equipment",
+                    "name": eq,
+                    "room": room,
+                    "status": "Pending",
+                    "assigned_to": "",
+                    "eta": "",
+                    "notes": "",
+                    "created_at": datetime.now(timezone.utc).isoformat(),
+                }
+            )
     if docs:
         await db.logistics_items.insert_many(docs)
     return {"seeded": True, "count": len(docs)}
@@ -346,6 +359,7 @@ async def logistics_seed():
 @app.put("/api/logistics/item/{item_id}")
 async def update_logistics_item(item_id: str, request: Request):
     from bson import ObjectId
+
     body = await request.json()
     db = get_db()
     await db.logistics_items.update_one({"_id": ObjectId(item_id)}, {"$set": body})
@@ -356,6 +370,7 @@ async def update_logistics_item(item_id: str, request: Request):
 async def create_logistics_issue(request: Request):
     from datetime import datetime, timezone
     from agents.logistics_agent import suggest_issue_resolution
+
     body = await request.json()
     ev = getattr(app.state, "active_event", None) or {}
     event_id = ev.get("event_id", "")
@@ -387,6 +402,7 @@ async def create_logistics_issue(request: Request):
 async def update_logistics_issue(issue_id: str, request: Request):
     from bson import ObjectId
     from datetime import datetime, timezone
+
     body = await request.json()
     if body.get("status", "").lower() == "resolved":
         body["resolved_at"] = datetime.now(timezone.utc).isoformat()
@@ -399,6 +415,7 @@ async def update_logistics_issue(issue_id: str, request: Request):
 async def logistics_analyse():
     from agents.logistics_agent import run_logistics_agent
     from datetime import datetime, timezone
+
     ev = getattr(app.state, "active_event", None) or {}
     event_id = ev.get("event_id", "")
     db = get_db()
@@ -415,10 +432,7 @@ async def logistics_analyse():
         rooms=rooms,
     )
     result["timestamp"] = datetime.now(timezone.utc).isoformat()
-    await db.events.update_one(
-        {"is_active": True},
-        {"$push": {"outputs.logistics_analyses": result}}
-    )
+    await db.events.update_one({"is_active": True}, {"$push": {"outputs.logistics_analyses": result}})
     updated = await db.events.find_one({"is_active": True})
     if updated:
         updated["_id"] = str(updated["_id"])
@@ -442,11 +456,12 @@ async def email_endpoint(
         file_path.write_bytes(contents)
 
         from agents.email_agent import run
-        
+
         result = run(csv_path=str(file_path), email_template=template)
         return result
     except Exception as e:
         from fastapi.responses import JSONResponse
+
         return JSONResponse(status_code=500, content={"error": str(e)})
     finally:
         if file_path and file_path.exists():
@@ -480,6 +495,7 @@ class ScheduleDelayRequest(BaseModel):
 async def schedule_parse_endpoint(payload: ScheduleParseRequest):
     try:
         from dotenv import load_dotenv
+
         load_dotenv()
         import json
         from langchain_openai import ChatOpenAI
@@ -487,8 +503,10 @@ async def schedule_parse_endpoint(payload: ScheduleParseRequest):
 
         llm = ChatOpenAI(model="gpt-4o", temperature=0)
         messages = [
-            SystemMessage(content="Parse the event schedule from natural language into a JSON array. Each event must have: id (E001, E002...), name, speaker (empty string if none), start_time (HH:MM 24hr), end_time (HH:MM 24hr), room. Return ONLY the raw JSON array, no markdown, no explanation."),
-            HumanMessage(content=payload.natural_text)
+            SystemMessage(
+                content="Parse the event schedule from natural language into a JSON array. Each event must have: id (E001, E002...), name, speaker (empty string if none), start_time (HH:MM 24hr), end_time (HH:MM 24hr), room. Return ONLY the raw JSON array, no markdown, no explanation."
+            ),
+            HumanMessage(content=payload.natural_text),
         ]
         response = llm.invoke(messages)
         text = response.content.strip()
@@ -521,22 +539,25 @@ async def schedule_parse_endpoint(payload: ScheduleParseRequest):
                         overlap_start = max(start1, start2)
                         overlap_end = min(end1, end2)
                         time_overlap = f"{overlap_start // 60:02d}:{overlap_start % 60:02d} – {overlap_end // 60:02d}:{overlap_end % 60:02d}"
-                        room_conflicts.append({
-                            "event1_name": e1["name"],
-                            "event2_name": e2["name"],
-                            "room": e1["room"],
-                            "time_overlap": time_overlap
-                        })
+                        room_conflicts.append(
+                            {
+                                "event1_name": e1["name"],
+                                "event2_name": e2["name"],
+                                "room": e1["room"],
+                                "time_overlap": time_overlap,
+                            }
+                        )
                 except Exception:
                     pass
 
         return {
             "events": parsed_events,
             "room_conflicts": room_conflicts,
-            "has_room_conflicts": len(room_conflicts) > 0
+            "has_room_conflicts": len(room_conflicts) > 0,
         }
     except Exception as e:
         from fastapi.responses import JSONResponse
+
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 
@@ -544,6 +565,7 @@ async def schedule_parse_endpoint(payload: ScheduleParseRequest):
 async def schedule_delay_endpoint(payload: ScheduleDelayRequest):
     try:
         from dotenv import load_dotenv
+
         load_dotenv()
         from langchain_openai import ChatOpenAI
         from langchain_core.messages import SystemMessage, HumanMessage
@@ -555,6 +577,7 @@ async def schedule_delay_endpoint(payload: ScheduleDelayRequest):
         delayed_event = next((e for e in all_events if e.get("id") == delayed_id), None)
         if not delayed_event:
             from fastapi.responses import JSONResponse
+
             return JSONResponse(status_code=400, content={"error": "Event not found"})
 
         # Compute new end time
@@ -585,24 +608,32 @@ async def schedule_delay_endpoint(payload: ScheduleDelayRequest):
             if ev.get("room", "").strip().lower() == delayed_room.lower():
                 if orig_end_mins <= ev_start < new_end_mins:
                     reason = "room"
-            if not reason and delayed_speaker and ev.get("speaker", "").strip().lower() == delayed_speaker.lower():
+            if (
+                not reason
+                and delayed_speaker
+                and ev.get("speaker", "").strip().lower() == delayed_speaker.lower()
+            ):
                 if orig_end_mins <= ev_start < new_end_mins:
                     reason = "speaker"
             if reason:
-                affected_events.append({
-                    "id": ev.get("id"),
-                    "name": ev.get("name"),
-                    "start_time": ev.get("start_time"),
-                    "room": ev.get("room"),
-                    "reason": reason
-                })
+                affected_events.append(
+                    {
+                        "id": ev.get("id"),
+                        "name": ev.get("name"),
+                        "start_time": ev.get("start_time"),
+                        "room": ev.get("room"),
+                        "reason": reason,
+                    }
+                )
 
         # GPT-4o impact summary
         llm = ChatOpenAI(model="gpt-4o", temperature=0.4)
         user_prompt = f"Event: {payload.delayed_event_name} ran {delay_mins} minutes over. Affected sessions: {affected_events}. Full schedule: {all_events}"
         messages = [
-            SystemMessage(content="You are an event operations assistant. An event has run over time. Based on the delay and affected sessions, write a concise impact summary and suggest specific time adjustments. Be practical, max 4 sentences."),
-            HumanMessage(content=user_prompt)
+            SystemMessage(
+                content="You are an event operations assistant. An event has run over time. Based on the delay and affected sessions, write a concise impact summary and suggest specific time adjustments. Be practical, max 4 sentences."
+            ),
+            HumanMessage(content=user_prompt),
         ]
         gpt_response = llm.invoke(messages)
         suggestion = gpt_response.content.strip()
@@ -610,27 +641,31 @@ async def schedule_delay_endpoint(payload: ScheduleDelayRequest):
         affected_names = [a["name"] for a in affected_events]
         notification_message = (
             f"⚠️ Schedule Update: {payload.delayed_event_name} ran {delay_mins} mins late. "
-            + (f"Affected: {', '.join(affected_names)}. " if affected_names else "No downstream sessions affected. ")
+            + (
+                f"Affected: {', '.join(affected_names)}. "
+                if affected_names
+                else "No downstream sessions affected. "
+            )
             + suggestion
         )
 
         # Persist to MongoDB so swarm context and history can access it
         from datetime import datetime, timezone
+
         change_doc = {
-            "event_name":      payload.delayed_event_name,
-            "delay_minutes":   delay_mins,
-            "new_end_time":    new_end_time,
+            "event_name": payload.delayed_event_name,
+            "delay_minutes": delay_mins,
+            "new_end_time": new_end_time,
             "affected_emails": [],  # populated by email_agent later
-            "changes":         [f"{payload.delayed_event_name} delayed by {delay_mins} min. New end: {new_end_time}"]  +
-                                   [f"Affected: {a['name']} ({a['reason']})" for a in affected_events],
-            "trigger":         f"Manual delay report: {payload.delayed_event_name} +{delay_mins}min",
-            "timestamp":       datetime.now(timezone.utc).isoformat(),
+            "changes": [f"{payload.delayed_event_name} delayed by {delay_mins} min. New end: {new_end_time}"]
+            + [f"Affected: {a['name']} ({a['reason']})" for a in affected_events],
+            "trigger": f"Manual delay report: {payload.delayed_event_name} +{delay_mins}min",
+            "timestamp": datetime.now(timezone.utc).isoformat(),
         }
         try:
             db = get_db()
             await db.events.update_one(
-                {"is_active": True},
-                {"$push": {"outputs.schedule_changes": change_doc}}
+                {"is_active": True}, {"$push": {"outputs.schedule_changes": change_doc}}
             )
             updated = await db.events.find_one({"is_active": True})
             if updated:
@@ -645,10 +680,11 @@ async def schedule_delay_endpoint(payload: ScheduleDelayRequest):
             "new_end_time": new_end_time,
             "affected_events": affected_events,
             "suggestion": suggestion,
-            "notification_message": notification_message
+            "notification_message": notification_message,
         }
     except Exception as e:
         from fastapi.responses import JSONResponse
+
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 
@@ -699,21 +735,27 @@ async def qa_endpoint(payload: QARequest):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+
 class EmailSendRequest(BaseModel):
     preview: List[dict]
+
 
 @app.post("/api/email/send")
 async def email_send_endpoint(payload: EmailSendRequest):
     try:
         from dotenv import load_dotenv
+
         load_dotenv()
-        
+
         gmail_user = os.getenv("GMAIL_USER")
         gmail_password = os.getenv("GMAIL_APP_PASSWORD")
 
         if not gmail_user or not gmail_password:
             from fastapi.responses import JSONResponse
-            return JSONResponse(status_code=500, content={"error": "Gmail credentials not configured in .env"})
+
+            return JSONResponse(
+                status_code=500, content={"error": "Gmail credentials not configured in .env"}
+            )
 
         server = smtplib.SMTP("smtp.gmail.com", 587)
         server.starttls()
@@ -726,25 +768,29 @@ async def email_send_endpoint(payload: EmailSendRequest):
             msg["To"] = item["email"]
             msg["Subject"] = item["subject"]
             msg.attach(MIMEText(item["body"], "plain"))
-            
+
             server.sendmail(gmail_user, item["email"], msg.as_string())
             count += 1
-            
+
         server.quit()
 
         return {
             "sent": count,
             "status": "dispatched",
-            "message": f"Successfully sent {count} emails via Gmail"
+            "message": f"Successfully sent {count} emails via Gmail",
         }
     except Exception as e:
         from fastapi.responses import JSONResponse
+
         return JSONResponse(status_code=500, content={"error": str(e)})
+
 
 from datetime import datetime
 
+
 class TrackerLoadRequest(BaseModel):
     events: List[dict]
+
 
 @app.post("/api/tracker/load")
 async def tracker_load_endpoint(payload: TrackerLoadRequest):
@@ -760,13 +806,13 @@ async def tracker_load_endpoint(payload: TrackerLoadRequest):
         for ev in payload.events:
             start_str = ev.get("start", "00:00")
             end_str = ev.get("end", "00:00")
-            
+
             try:
                 sh, sm = map(int, start_str.split(":"))
                 start_mins = sh * 60 + sm
             except Exception:
                 start_mins = 0
-                
+
             try:
                 eh, em = map(int, end_str.split(":"))
                 end_mins = eh * 60 + em
@@ -796,10 +842,11 @@ async def tracker_load_endpoint(payload: TrackerLoadRequest):
             "total": len(enriched_events),
             "live_count": live_count,
             "upcoming_count": upcoming_count,
-            "ended_count": ended_count
+            "ended_count": ended_count,
         }
     except Exception as e:
         from fastapi.responses import JSONResponse
+
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 
@@ -812,10 +859,12 @@ class TrackerFeedbackRequest(BaseModel):
     next_event_name: str
     delay_minutes: int
 
+
 @app.post("/api/tracker/feedback")
 async def tracker_feedback_endpoint(payload: TrackerFeedbackRequest):
     try:
         from dotenv import load_dotenv
+
         load_dotenv()
 
         from langchain_openai import ChatOpenAI
@@ -823,30 +872,28 @@ async def tracker_feedback_endpoint(payload: TrackerFeedbackRequest):
 
         llm = ChatOpenAI(model="gpt-4o", temperature=0.7)
         system_prompt = "You are an intelligent event operations assistant helping manage a live technical hackathon. Based on organizer feedback about a completed session, provide a brief actionable recommendation for the next session. Be specific, concise, and practical. Maximum 3 sentences."
-        
+
         user_prompt = f"""Event completed: {payload.event_name}
 Ran on time: {payload.ran_on_time}
-Issues: {payload.issues if payload.issues else 'None'}
+Issues: {payload.issues if payload.issues else "None"}
 Rating: {payload.rating}/5
 Delay: {payload.delay_minutes} minutes
 Next event: {payload.next_event_name}
 What adjustments should be made for the next event?
 """
-        messages = [
-            SystemMessage(content=system_prompt),
-            HumanMessage(content=user_prompt)
-        ]
-        
+        messages = [SystemMessage(content=system_prompt), HumanMessage(content=user_prompt)]
+
         response = llm.invoke(messages)
-        
+
         return {
             "event_id": payload.event_id,
             "event_name": payload.event_name,
             "suggestion": response.content,
-            "status": "processed"
+            "status": "processed",
         }
     except Exception as e:
         from fastapi.responses import JSONResponse
+
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 
@@ -864,9 +911,11 @@ class ParseTextRequest(BaseModel):
 def _call_gpt(system_prompt: str, user_content: str) -> str:
     """Helper: call GPT-4o and return raw string response."""
     from dotenv import load_dotenv
+
     load_dotenv()
     from langchain_openai import ChatOpenAI
     from langchain_core.messages import SystemMessage, HumanMessage
+
     llm = ChatOpenAI(model="gpt-4o", temperature=0)
     resp = llm.invoke([SystemMessage(content=system_prompt), HumanMessage(content=user_content)])
     text = resp.content.strip()
@@ -893,6 +942,7 @@ async def parse_schedule_endpoint(
             raw_content = plain_text.strip()
         else:
             from fastapi.responses import JSONResponse
+
             return JSONResponse(status_code=400, content={"error": "Provide a file or plain_text"})
 
         system = (
@@ -909,7 +959,7 @@ async def parse_schedule_endpoint(
         # Auto-assign IDs if missing
         for i, ev in enumerate(events):
             if not ev.get("id"):
-                ev["id"] = f"E{str(i+1).zfill(3)}"
+                ev["id"] = f"E{str(i + 1).zfill(3)}"
 
         # Count days and rooms for summary
         days = sorted(set(ev.get("day", 1) for ev in events))
@@ -919,6 +969,7 @@ async def parse_schedule_endpoint(
         return {"events": events, "summary": summary}
     except Exception as e:
         from fastapi.responses import JSONResponse
+
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 
@@ -937,6 +988,7 @@ async def parse_participants_endpoint(
             raw_content = plain_text.strip()
         else:
             from fastapi.responses import JSONResponse
+
             return JSONResponse(status_code=400, content={"error": "Provide a file or plain_text"})
 
         system = (
@@ -960,6 +1012,7 @@ async def parse_participants_endpoint(
         return {"participants": participants, "summary": summary}
     except Exception as e:
         from fastapi.responses import JSONResponse
+
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 
@@ -978,6 +1031,7 @@ async def parse_sponsors_endpoint(
             raw_content = plain_text.strip()
         else:
             from fastapi.responses import JSONResponse
+
             return JSONResponse(status_code=400, content={"error": "Provide a file or plain_text"})
 
         system = (
@@ -1000,6 +1054,7 @@ async def parse_sponsors_endpoint(
         return {"sponsors": sponsors, "summary": summary}
     except Exception as e:
         from fastapi.responses import JSONResponse
+
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 
@@ -1084,12 +1139,14 @@ async def swarm_scenario_endpoint(payload: ScenarioRequest):
             "changes": [],
             "last_agent": "",
             "messages": [],
-            "activity_log": [{
-                "agent": "orchestrator",
-                "status": "starting",
-                "timestamp": "",
-                "summary": f"🎬 Scenario: {scenario.replace('_', ' ').title()} — LangGraph swarm starting..."
-            }],
+            "activity_log": [
+                {
+                    "agent": "orchestrator",
+                    "status": "starting",
+                    "timestamp": "",
+                    "summary": f"🎬 Scenario: {scenario.replace('_', ' ').title()} — LangGraph swarm starting...",
+                }
+            ],
         }
 
         result: Dict[str, Any] = swarm_app.invoke(initial_state)
@@ -1115,6 +1172,7 @@ async def get_sample_schedule():
         return {"events": data}
     except Exception as e:
         from fastapi.responses import JSONResponse
+
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 
@@ -1126,6 +1184,7 @@ async def get_sample_participants():
         return {"csv_text": text}
     except Exception as e:
         from fastapi.responses import JSONResponse
+
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 
@@ -1137,8 +1196,8 @@ async def get_sample_sponsors():
         return {"csv_text": text}
     except Exception as e:
         from fastapi.responses import JSONResponse
-        return JSONResponse(status_code=500, content={"error": str(e)})
 
+        return JSONResponse(status_code=500, content={"error": str(e)})
 
 
 # ════════════════════════════════════════════════════════════════
@@ -1151,6 +1210,7 @@ EVENTS_DIR = Path(__file__).parent / "uploads" / "events"  # kept for migration 
 def _event_id_from_name(name: str) -> str:
     """Convert display name → safe slug.  'Neurathon '26' → 'neurathon_26'"""
     import re
+
     slug = re.sub(r"[^\w\s-]", "", name.lower()).strip()
     return re.sub(r"[\s-]+", "_", slug) or "event"
 
@@ -1188,20 +1248,22 @@ async def _db_list_events() -> List[Dict]:
     events = []
     async for doc in db.events.find({}).sort("event_name", 1):
         d = serialize_doc(doc)
-        events.append({
-            "event_id":          d.get("event_id", ""),
-            "event_name":        d.get("event_name", ""),
-            "tagline":           d.get("tagline", ""),
-            "venue":             d.get("venue", ""),
-            "city":              d.get("city", ""),
-            "dates":             d.get("dates", {}),
-            "expected_footfall": d.get("expected_footfall", 0),
-            "events_count":      len(d.get("schedule", [])),
-            "participants_count": len(d.get("participants", [])),
-            "sponsors_count":    len(d.get("sponsors", [])),
-            "rooms_count":       len(d.get("rooms", [])),
-            "is_active":         d.get("is_active", False),
-        })
+        events.append(
+            {
+                "event_id": d.get("event_id", ""),
+                "event_name": d.get("event_name", ""),
+                "tagline": d.get("tagline", ""),
+                "venue": d.get("venue", ""),
+                "city": d.get("city", ""),
+                "dates": d.get("dates", {}),
+                "expected_footfall": d.get("expected_footfall", 0),
+                "events_count": len(d.get("schedule", [])),
+                "participants_count": len(d.get("participants", [])),
+                "sponsors_count": len(d.get("sponsors", [])),
+                "rooms_count": len(d.get("rooms", [])),
+                "is_active": d.get("is_active", False),
+            }
+        )
     return events
 
 
@@ -1225,7 +1287,7 @@ async def _migrate_json_files_to_mongo():
             data = json.loads(p.read_text(encoding="utf-8"))
             eid = p.stem
             data["event_id"] = eid
-            data["is_active"] = (eid == active_id)
+            data["is_active"] = eid == active_id
             if "outputs" not in data:
                 data["outputs"] = fresh_outputs()
             await db.events.insert_one(data)
@@ -1234,6 +1296,7 @@ async def _migrate_json_files_to_mongo():
 
 
 # ── startup: migrate JSON → Mongo, load active event ────────────────────────
+
 
 @app.on_event("startup")
 async def startup_load_active_event():
@@ -1272,57 +1335,62 @@ def _normalize_schedule(raw) -> List[Dict]:
 
 def _build_participant_schedule_map(schedule: List[Dict], participants: List[Dict]) -> Dict[str, Any]:
     """Map each participant email to their profile and specific event schedule.
-    
+
     Checks both sides mapping:
     - event.assigned_emails[]
     - participant.registered_events[]
     If neither exists for any event, assumes they are invited to all general events.
     """
     pax_map = {}
-    
+
     # 1. Initialize profile for each participant
     for p in participants:
-        if not isinstance(p, dict): continue
+        if not isinstance(p, dict):
+            continue
         email = p.get("email", "").strip().lower()
-        if not email: continue
-        
+        if not email:
+            continue
+
         pax_map[email] = {
             "name": p.get("name", "Participant"),
             "role": p.get("role", "participant"),
             "team": p.get("team_name", ""),
             "track": p.get("track", ""),
-            "events": []
+            "events": [],
         }
-        
+
     # 2. Map events to participants
     for e in schedule:
-        if not isinstance(e, dict): continue
-        
+        if not isinstance(e, dict):
+            continue
+
         evt_id = e.get("id", "")
         assigned_emails = [em.strip().lower() for em in e.get("assigned_emails", [])]
-        
+
         event_mini = {
             "name": e.get("name", "Unnamed Event"),
             "time": f"{e.get('start_time', '')}-{e.get('end_time', '')}".strip("-"),
-            "room": e.get("room", "TBD")
+            "room": e.get("room", "TBD"),
         }
-        
+
         for p in participants:
-            if not isinstance(p, dict): continue
+            if not isinstance(p, dict):
+                continue
             email = p.get("email", "").strip().lower()
-            if not email or email not in pax_map: continue
-            
+            if not email or email not in pax_map:
+                continue
+
             # Check if participant is assigned to this event
             is_assigned = email in assigned_emails
             # Or if participant document says they registered for it
             registered_events = p.get("registered_events", [])
             if evt_id and evt_id in registered_events:
                 is_assigned = True
-                
+
             # Fallback: if data has no assignments at all, assign to all events (for demo purposes)
             if not assigned_emails and not registered_events:
                 is_assigned = True
-                
+
             if is_assigned:
                 pax_map[email]["events"].append(event_mini)
 
@@ -1334,25 +1402,25 @@ def _build_agent_context(event: Dict) -> str:
     if not event:
         return "No event context loaded yet."
 
-    name       = event.get("event_name", "Unknown Event")
-    tagline    = event.get("tagline", "")
-    theme      = event.get("theme", "")
-    venue      = event.get("venue", "TBD")
-    city       = event.get("city", "")
-    footfall   = event.get("expected_footfall", "?")
-    dates      = event.get("dates", {})
-    start_d    = dates.get("start", "?")
-    end_d      = dates.get("end", "?")
+    name = event.get("event_name", "Unknown Event")
+    tagline = event.get("tagline", "")
+    theme = event.get("theme", "")
+    venue = event.get("venue", "TBD")
+    city = event.get("city", "")
+    footfall = event.get("expected_footfall", "?")
+    dates = event.get("dates", {})
+    start_d = dates.get("start", "?")
+    end_d = dates.get("end", "?")
     total_days = dates.get("total_days", "?")
-    organiser  = event.get("organiser", {})
-    branding   = event.get("branding", {})
-    hashtags   = " ".join(branding.get("hashtags", []))
+    organiser = event.get("organiser", {})
+    branding = event.get("branding", {})
+    hashtags = " ".join(branding.get("hashtags", []))
 
-    schedule     = _normalize_schedule(event.get("schedule", []))
+    schedule = _normalize_schedule(event.get("schedule", []))
     participants = event.get("participants", [])
-    rooms        = event.get("rooms", [])
-    resources    = event.get("resources", [])
-    sponsors     = event.get("sponsors", [])
+    rooms = event.get("rooms", [])
+    resources = event.get("resources", [])
+    sponsors = event.get("sponsors", [])
     content_plan = event.get("content_plan", {})
 
     # People counts per role
@@ -1364,15 +1432,19 @@ def _build_agent_context(event: Dict) -> str:
 
     # Next upcoming event
     from datetime import datetime
+
     now_str = datetime.now().strftime("%H:%M")
-    
-    upcoming = [e for e in schedule if isinstance(e, dict) and e.get("status") in ("upcoming", "scheduled", "")]
+
+    upcoming = [
+        e for e in schedule if isinstance(e, dict) and e.get("status") in ("upcoming", "scheduled", "")
+    ]
     upcoming.sort(key=lambda e: (e.get("day", 99), e.get("start_time", "99:99")))
     next_ev = upcoming[0] if upcoming else None
     next_line = (
-        f"Next: {next_ev.get('name','?')} at {next_ev.get('start_time','')} "
-        f"in {next_ev.get('room','')} (Day {next_ev.get('day','')})"
-        if next_ev else "No upcoming events."
+        f"Next: {next_ev.get('name', '?')} at {next_ev.get('start_time', '')} "
+        f"in {next_ev.get('room', '')} (Day {next_ev.get('day', '')})"
+        if next_ev
+        else "No upcoming events."
     )
 
     # Schedule summary by day
@@ -1384,19 +1456,27 @@ def _build_agent_context(event: Dict) -> str:
             days.setdefault(d, []).append(e)
     for d in sorted(days.keys()):
         evs = days[d]
-        sched_lines.append(f"  Day {d}: {len(evs)} events → " +
-                           ", ".join(f"{e.get('name','')} ({e.get('start_time','')}–{e.get('end_time','')}) @{e.get('room','')}" for e in evs[:4] if isinstance(e, dict)) +
-                           (f" +{len(evs)-4} more" if len(evs) > 4 else ""))
+        sched_lines.append(
+            f"  Day {d}: {len(evs)} events → "
+            + ", ".join(
+                f"{e.get('name', '')} ({e.get('start_time', '')}–{e.get('end_time', '')}) @{e.get('room', '')}"
+                for e in evs[:4]
+                if isinstance(e, dict)
+            )
+            + (f" +{len(evs) - 4} more" if len(evs) > 4 else "")
+        )
 
     # Sponsors
     sponsor_lines = []
     for s in sponsors:
         if isinstance(s, dict):
-            sponsor_lines.append(f"  {s.get('company','?')} [{s.get('tier','?')} tier] — contact: {s.get('contact_email','?')}")
+            sponsor_lines.append(
+                f"  {s.get('company', '?')} [{s.get('tier', '?')} tier] — contact: {s.get('contact_email', '?')}"
+            )
 
     # Resources
     proj_count = sum(1 for r in resources if isinstance(r, dict) and "projector" in r.get("type", "").lower())
-    mic_count  = sum(1 for r in resources if isinstance(r, dict) and "mic" in r.get("type", "").lower())
+    mic_count = sum(1 for r in resources if isinstance(r, dict) and "mic" in r.get("type", "").lower())
 
     # Build Participant Map
     participant_map = _build_participant_schedule_map(schedule, participants)
@@ -1404,8 +1484,8 @@ def _build_agent_context(event: Dict) -> str:
 
     ctx = f"""You are managing: {name}{"— " + tagline if tagline else ""}
 Theme: {theme or "N/A"} | Dates: {start_d} to {end_d} ({total_days} days) | Venue: {venue}, {city}
-Expected footfall: {footfall} | Organiser: {organiser.get("name","N/A")} ({organiser.get("email","N/A")})
-Hashtags: {hashtags or "N/A"}  Instagram: {branding.get("instagram","N/A")}  Twitter: {branding.get("twitter","N/A")}
+Expected footfall: {footfall} | Organiser: {organiser.get("name", "N/A")} ({organiser.get("email", "N/A")})
+Hashtags: {hashtags or "N/A"}  Instagram: {branding.get("instagram", "N/A")}  Twitter: {branding.get("twitter", "N/A")}
 
 SCHEDULE: {len(schedule)} total events across {len(days)} days in {len(rooms) or "?"} venues
 {chr(10).join(sched_lines) if sched_lines else "  (No schedule loaded yet)"}
@@ -1416,16 +1496,16 @@ This map ties every participant to their personal list of events:
 {participant_map_json}
 
 PEOPLE: {len(participants)} total
-  Participants: {role_counts.get("participant",0)} | Mentors: {role_counts.get("mentor",0)} | Judges: {role_counts.get("judge",0)} | Speakers: {role_counts.get("speaker",0)} | Volunteers: {role_counts.get("volunteer",0)}
+  Participants: {role_counts.get("participant", 0)} | Mentors: {role_counts.get("mentor", 0)} | Judges: {role_counts.get("judge", 0)} | Speakers: {role_counts.get("speaker", 0)} | Volunteers: {role_counts.get("volunteer", 0)}
 
 SPONSORS ({len(sponsors)}):
 {chr(10).join(sponsor_lines) if sponsor_lines else "  (No sponsors loaded yet)"}
 
 RESOURCES: Projectors: {proj_count} | Mics: {mic_count} | Total resources: {len(resources)}
 
-ROOMS ({len(rooms)}): {", ".join(r.get("name","?") for r in rooms if isinstance(r, dict)) or "Not loaded yet"}
+ROOMS ({len(rooms)}): {", ".join(r.get("name", "?") for r in rooms if isinstance(r, dict)) or "Not loaded yet"}
 
-CONTENT PLAN: Countdown starts: {content_plan.get("countdown_posts_start","?")} days before | Post times: {content_plan.get("posting_times",{})}
+CONTENT PLAN: Countdown starts: {content_plan.get("countdown_posts_start", "?")} days before | Post times: {content_plan.get("posting_times", {})}
 """
     return ctx.strip()
 
@@ -1433,6 +1513,7 @@ CONTENT PLAN: Countdown starts: {content_plan.get("countdown_posts_start","?")} 
 # ════════════════════════════════════════════════════════════════
 # EVENT CRUD ENDPOINTS
 # ════════════════════════════════════════════════════════════════
+
 
 @app.get("/api/events")
 async def list_events():
@@ -1453,21 +1534,21 @@ async def get_active_event():
     if not ev:
         return {"loaded": False, "event_id": None, "event_name": None}
     return {
-        "loaded":             True,
-        "event_id":           ev.get("event_id"),
-        "event_name":         ev.get("event_name", ""),
-        "tagline":            ev.get("tagline", ""),
-        "venue":              ev.get("venue", ""),
-        "city":               ev.get("city", ""),
-        "dates":              ev.get("dates", {}),
-        "expected_footfall":  ev.get("expected_footfall", 0),
-        "events_count":       len(ev.get("schedule", [])),
+        "loaded": True,
+        "event_id": ev.get("event_id"),
+        "event_name": ev.get("event_name", ""),
+        "tagline": ev.get("tagline", ""),
+        "venue": ev.get("venue", ""),
+        "city": ev.get("city", ""),
+        "dates": ev.get("dates", {}),
+        "expected_footfall": ev.get("expected_footfall", 0),
+        "events_count": len(ev.get("schedule", [])),
         "participants_count": len(ev.get("participants", [])),
-        "sponsors_count":     len(ev.get("sponsors", [])),
-        "organiser":          ev.get("organiser", {}),
-        "branding":           ev.get("branding", {}),
-        "schedule":           ev.get("schedule", []),
-        "participants":       ev.get("participants", []),
+        "sponsors_count": len(ev.get("sponsors", [])),
+        "organiser": ev.get("organiser", {}),
+        "branding": ev.get("branding", {}),
+        "schedule": ev.get("schedule", []),
+        "participants": ev.get("participants", []),
     }
 
 
@@ -1515,6 +1596,7 @@ async def delete_event(event_id: str):
 # POST /api/setup/context — create / update event (full data model)
 # ════════════════════════════════════════════════════════════════
 
+
 class SetupContextRequest(BaseModel):
     event_name: str
     event_date: str = ""
@@ -1530,9 +1612,11 @@ class SetupContextRequest(BaseModel):
 def _gpt_parse(system_prompt: str, user_text: str) -> Any:
     """Helper: call GPT-4o to parse text into structured data. Returns parsed Python obj."""
     from dotenv import load_dotenv
+
     load_dotenv()
     from langchain_openai import ChatOpenAI
     from langchain_core.messages import SystemMessage, HumanMessage
+
     llm = ChatOpenAI(model="gpt-4o", temperature=0)
     resp = llm.invoke([SystemMessage(content=system_prompt), HumanMessage(content=user_text[:4000])])
     text = resp.content.strip()
@@ -1557,7 +1641,8 @@ def _parse_schedule(raw: str) -> List[Dict]:
         parsed = json.loads(raw)
         if isinstance(parsed, list):
             valid = [x for x in parsed if isinstance(x, dict)]
-            if valid: return valid
+            if valid:
+                return valid
     except Exception:
         pass
     # GPT fallback
@@ -1580,26 +1665,33 @@ def _parse_schedule(raw: str) -> List[Dict]:
 def _parse_participants(csv_text: str) -> List[Dict]:
     """CSV DictReader first, GPT-4o fallback."""
     import io, csv as csvlib
+
     participants: List[Dict] = []
     try:
         reader = csvlib.DictReader(io.StringIO(csv_text))
         for row in reader:
             norm = {k.strip().lower(): (v or "").strip() for k, v in row.items()}
-            name    = norm.get("name", "")
-            email   = norm.get("email", "")
-            role    = norm.get("role", "participant")
-            team    = norm.get("team_name", norm.get("team", ""))
+            name = norm.get("name", "")
+            email = norm.get("email", "")
+            role = norm.get("role", "participant")
+            team = norm.get("team_name", norm.get("team", ""))
             college = norm.get("college", norm.get("institution", ""))
-            phone   = norm.get("phone", "")
-            track   = norm.get("track", "")
+            phone = norm.get("phone", "")
+            track = norm.get("track", "")
             dietary = norm.get("dietary", norm.get("dietary_requirement", ""))
             payment = norm.get("payment_status", norm.get("payment", ""))
             if name or email:
                 p: Dict[str, Any] = {
-                    "id": f"p{len(participants)+1:03d}",
-                    "name": name, "email": email, "phone": phone,
-                    "role": role, "college": college, "team_name": team,
-                    "track": track, "dietary": dietary, "payment_status": payment,
+                    "id": f"p{len(participants) + 1:03d}",
+                    "name": name,
+                    "email": email,
+                    "phone": phone,
+                    "role": role,
+                    "college": college,
+                    "team_name": team,
+                    "track": track,
+                    "dietary": dietary,
+                    "payment_status": payment,
                     "registered_events": [],
                 }
                 # Role-specific extra fields
@@ -1681,33 +1773,35 @@ async def save_setup_context(
     hashtag_list = [h.strip() for h in hashtags.replace(",", " ").split() if h.strip()]
 
     core: Dict[str, Any] = {
-        "event_id":           event_id,
-        "event_name":         event_name or existing.get("event_name", ""),
-        "tagline":            tagline or existing.get("tagline", ""),
-        "theme":              theme or existing.get("theme", ""),
+        "event_id": event_id,
+        "event_name": event_name or existing.get("event_name", ""),
+        "tagline": tagline or existing.get("tagline", ""),
+        "theme": theme or existing.get("theme", ""),
         "dates": {
-            "start":       event_date or existing.get("dates", {}).get("start", ""),
-            "end":         existing.get("dates", {}).get("end", event_date),
-            "total_days":  total_days_val,
+            "start": event_date or existing.get("dates", {}).get("start", ""),
+            "end": existing.get("dates", {}).get("end", event_date),
+            "total_days": total_days_val,
         },
-        "venue":              venue or existing.get("venue", ""),
-        "city":               city or existing.get("city", ""),
-        "expected_footfall":  int(expected_footfall) if expected_footfall.strip().isdigit() else existing.get("expected_footfall", 0),
+        "venue": venue or existing.get("venue", ""),
+        "city": city or existing.get("city", ""),
+        "expected_footfall": int(expected_footfall)
+        if expected_footfall.strip().isdigit()
+        else existing.get("expected_footfall", 0),
         "organiser": {
-            "name":            organiser_name or existing.get("organiser", {}).get("name", ""),
-            "email":           organiser_email or existing.get("organiser", {}).get("email", ""),
+            "name": organiser_name or existing.get("organiser", {}).get("name", ""),
+            "email": organiser_email or existing.get("organiser", {}).get("email", ""),
             "emergency_phone": organiser_phone or existing.get("organiser", {}).get("emergency_phone", ""),
         },
         "branding": {
-            "hashtags":  hashtag_list or existing.get("branding", {}).get("hashtags", []),
+            "hashtags": hashtag_list or existing.get("branding", {}).get("hashtags", []),
             "instagram": instagram or existing.get("branding", {}).get("instagram", ""),
-            "twitter":   twitter or existing.get("branding", {}).get("twitter", ""),
+            "twitter": twitter or existing.get("branding", {}).get("twitter", ""),
         },
-        "wifi_password":  wifi_password or existing.get("wifi_password", ""),
+        "wifi_password": wifi_password or existing.get("wifi_password", ""),
         "target_audience": target_audience or existing.get("target_audience", ""),
-        "description":     description or existing.get("description", ""),
-        "key_speakers":    key_speakers or existing.get("key_speakers", ""),
-        "email_template":  email_template or existing.get("email_template", ""),
+        "description": description or existing.get("description", ""),
+        "key_speakers": key_speakers or existing.get("key_speakers", ""),
+        "email_template": email_template or existing.get("email_template", ""),
     }
 
     # ── Schedule ─────────────────────────────────────────────────────────────
@@ -1729,7 +1823,7 @@ async def save_setup_context(
         raw_bytes = await participants_file.read()
         csv_text = raw_bytes.decode("utf-8", errors="replace")
     if not csv_text.strip() and participants_natural.strip():
-        csv_text = participants_natural   # natural language → GPT-4o parse
+        csv_text = participants_natural  # natural language → GPT-4o parse
     if csv_text.strip():
         parsed_p = _parse_participants(csv_text)
         if parsed_p:
@@ -1766,32 +1860,35 @@ async def save_setup_context(
             sponsors = existing.get("sponsors", [])
 
     # ── Content plan defaults ─────────────────────────────────────────────────
-    content_plan: Dict = existing.get("content_plan", {
-        "countdown_posts_start": 7,
-        "day_of_templates": {
-            "morning_brief":      "Good morning! Day {day} of {event_name} starts NOW...",
-            "event_starting":     "{event_name} starting in 10 mins in {room}!",
-            "delay_announcement": "Heads up! {event_name} is running {minutes} mins late...",
-            "cancellation":       "Update: {event_name} in {room} has been cancelled.",
-            "emergency":          "URGENT: {message} — follow volunteer instructions.",
+    content_plan: Dict = existing.get(
+        "content_plan",
+        {
+            "countdown_posts_start": 7,
+            "day_of_templates": {
+                "morning_brief": "Good morning! Day {day} of {event_name} starts NOW...",
+                "event_starting": "{event_name} starting in 10 mins in {room}!",
+                "delay_announcement": "Heads up! {event_name} is running {minutes} mins late...",
+                "cancellation": "Update: {event_name} in {room} has been cancelled.",
+                "emergency": "URGENT: {message} — follow volunteer instructions.",
+            },
+            "posting_times": {
+                "twitter": ["08:00", "12:00", "18:00"],
+                "linkedin": ["09:00", "17:00"],
+                "instagram": ["10:00", "20:00"],
+            },
+            "sponsor_spotlight_schedule": [],
+            "speaker_spotlight_schedule": [],
         },
-        "posting_times": {
-            "twitter":   ["08:00", "12:00", "18:00"],
-            "linkedin":  ["09:00", "17:00"],
-            "instagram": ["10:00", "20:00"],
-        },
-        "sponsor_spotlight_schedule": [],
-        "speaker_spotlight_schedule": [],
-    })
+    )
 
     # ── Assemble + persist ────────────────────────────────────────────────────
     full_event: Dict[str, Any] = {
         **core,
-        "schedule":     events,
+        "schedule": events,
         "participants": participants,
-        "rooms":        rooms,
-        "resources":    existing.get("resources", []),
-        "sponsors":     sponsors,
+        "rooms": rooms,
+        "resources": existing.get("resources", []),
+        "sponsors": sponsors,
         "content_plan": content_plan,
     }
 
@@ -1806,20 +1903,21 @@ async def save_setup_context(
         role_counts[r] = role_counts.get(r, 0) + 1
 
     return {
-        "status":               "ok",
-        "event_id":             event_id,
-        "event_name":           event_name,
-        "events_loaded":        len(events),
-        "participants_loaded":  len(participants),
-        "rooms_loaded":         len(rooms),
-        "sponsors_loaded":      len(sponsors),
-        "role_summary":         role_counts,
+        "status": "ok",
+        "event_id": event_id,
+        "event_name": event_name,
+        "events_loaded": len(events),
+        "participants_loaded": len(participants),
+        "rooms_loaded": len(rooms),
+        "sponsors_loaded": len(sponsors),
+        "role_summary": role_counts,
     }
 
 
 # ════════════════════════════════════════════════════════════════
 # GET /api/setup/context/status  — backward-compat status check
 # ════════════════════════════════════════════════════════════════
+
 
 @app.get("/api/setup/context/status")
 async def context_status(event_name: str = ""):
@@ -1836,11 +1934,11 @@ async def context_status(event_name: str = ""):
 
     if candidate:
         return {
-            "loaded":             True,
-            "event_id":           eid,
-            "events_count":       len(candidate.get("schedule", [])),
+            "loaded": True,
+            "event_id": eid,
+            "events_count": len(candidate.get("schedule", [])),
             "participants_count": len(candidate.get("participants", [])),
-            "event_name":         candidate.get("event_name", event_name),
+            "event_name": candidate.get("event_name", event_name),
         }
     return {"loaded": False, "events_count": 0, "participants_count": 0}
 
@@ -1849,8 +1947,9 @@ async def context_status(event_name: str = ""):
 # CHAT ORCHESTRATOR  —  POST /api/swarm/chat
 # ════════════════════════════════════════════════════════════════
 
+
 class ChatMessage(BaseModel):
-    role: str    # "user" | "assistant"
+    role: str  # "user" | "assistant"
     content: str
 
 
@@ -1869,6 +1968,7 @@ class ApproveRequest(BaseModel):
 async def swarm_chat(payload: ChatRequest):
     """Natural language → GPT-4o decides agents → fires them → returns results."""
     import traceback as _tb
+
     try:
         return await _swarm_chat_inner(payload)
     except Exception as exc:
@@ -1878,6 +1978,7 @@ async def swarm_chat(payload: ChatRequest):
 
 async def _swarm_chat_inner(payload: ChatRequest):
     from dotenv import load_dotenv
+
     load_dotenv()
     from langchain_openai import ChatOpenAI
     from langchain_core.messages import SystemMessage, HumanMessage
@@ -1896,26 +1997,26 @@ async def _swarm_chat_inner(payload: ChatRequest):
         }
 
     context_block = _build_agent_context(ev)
-    schedule   = _normalize_schedule(ev.get("schedule", []))
-    pax        = ev.get("participants", [])
-    sponsors   = ev.get("sponsors", [])
+    schedule = _normalize_schedule(ev.get("schedule", []))
+    pax = ev.get("participants", [])
+    sponsors = ev.get("sponsors", [])
     email_tmpl = ev.get("email_template", "Hi {name}, here is an update from {event_name}.")
-    
+
     # Build Participant Map dynamically
     pax_map = _build_participant_schedule_map(schedule, pax)
-    
+
     # Gather recent actions
     outputs = ev.get("outputs", {})
     raw_schedule_changes = outputs.get("schedule_changes", [])
     recent_schedule_changes_detail = [
         {
-            "event_name":      c.get("event_name") or (c.get("trigger", "")[:60] if c.get("trigger") else ""),
-            "delay_minutes":   c.get("delay_minutes"),
-            "new_start_time":  c.get("new_start_time"),
-            "reason":          c.get("reason"),
-            "changed_at":      c.get("timestamp") or c.get("changed_at"),
+            "event_name": c.get("event_name") or (c.get("trigger", "")[:60] if c.get("trigger") else ""),
+            "delay_minutes": c.get("delay_minutes"),
+            "new_start_time": c.get("new_start_time"),
+            "reason": c.get("reason"),
+            "changed_at": c.get("timestamp") or c.get("changed_at"),
             "affected_emails": c.get("affected_emails", []),
-            "changes":         c.get("changes", []),
+            "changes": c.get("changes", []),
         }
         for c in raw_schedule_changes[-5:]
     ]
@@ -1936,7 +2037,7 @@ async def _swarm_chat_inner(payload: ChatRequest):
             "dates": f"{start_date} to {end_date}",
             "venue": venue,
             "total_events": len(schedule),
-            "total_participants": len(pax)
+            "total_participants": len(pax),
         },
         "participant_schedule_map": pax_map,
         "conflict_summary": ev.get("conflict_summary", []),
@@ -1946,7 +2047,7 @@ async def _swarm_chat_inner(payload: ChatRequest):
             "scheduler_agent": "Modifies the event schedule: delays events, handles cancellations, and resolves resource/room conflicts.",
             "email_agent": "Drafts highly personalised emails based on the participant_schedule_map. ALWAYS needs raw lists of affected participant emails to function.",
             "budget_agent": "Fires when user asks about budget, expenses, spending, costs, overruns, or reallocation.",
-            "logistics_agent": "Fires when user asks about equipment, vendors, room readiness, delivery status, issues, or what's pending."
+            "logistics_agent": "Fires when user asks about equipment, vendors, room readiness, delivery status, issues, or what's pending.",
         },
         "budget_summary": {
             "total": ev.get("budget", {}).get("total", 0),
@@ -2038,25 +2139,27 @@ RULES:
 """
 
     history_msgs = [
-        (HumanMessage if m.role == "user" else SystemMessage)(content=m.content)
-        for m in payload.history[-8:]
+        (HumanMessage if m.role == "user" else SystemMessage)(content=m.content) for m in payload.history[-8:]
     ]
 
     llm = ChatOpenAI(model="gpt-4o", temperature=0.2)
-    
+
     user_content = payload.message
 
-    decision_resp = llm.invoke([
-        SystemMessage(content=decision_prompt),
-        *history_msgs,
-        HumanMessage(content=user_content),
-    ])
+    decision_resp = llm.invoke(
+        [
+            SystemMessage(content=decision_prompt),
+            *history_msgs,
+            HumanMessage(content=user_content),
+        ]
+    )
 
     try:
         raw = decision_resp.content.strip()
         if raw.startswith("```"):
             raw = raw.split("```")[1]
-            if raw.startswith("json"): raw = raw[4:]
+            if raw.startswith("json"):
+                raw = raw[4:]
         decision = json.loads(raw.strip())
     except Exception:
         # Graceful fallback: show whatever the model outputted as a friendly reply
@@ -2064,12 +2167,12 @@ RULES:
             "understood": decision_resp.content.strip()[:500],
             "agents_firing": [],
             "missing_data": "",
-            "needs_approval": False
+            "needs_approval": False,
         }
 
-    understood    = decision.get("understood", payload.message)
+    understood = decision.get("understood", payload.message)
     agents_firing = decision.get("agents_firing", [])
-    missing_data  = decision.get("missing_data", "")
+    missing_data = decision.get("missing_data", "")
 
     # ── Missing data early return ────────────────────────────────────────────
     # Only block if there is ALSO no schedule loaded — don't block when
@@ -2079,10 +2182,10 @@ RULES:
     if missing_data and not has_schedule and not has_participants:
         return {
             "display_message": f"ℹ️ {missing_data}\n\nGo to **Events Manager** to add this data — you can upload a file, paste CSV, or just describe it in plain English.",
-            "understood":      understood,
-            "agents_fired":    [],
-            "results":         {},
-            "needs_approval":  False,
+            "understood": understood,
+            "agents_fired": [],
+            "results": {},
+            "needs_approval": False,
         }
 
     # ── Step 2: Fire agents ──────────────────────────────────────────────────
@@ -2091,23 +2194,27 @@ RULES:
     final_response_fields: Dict[str, Any] = {}
 
     from datetime import datetime, timezone
-    
+
     # Push orchestrator is done deciding
-    await swarm_stream.push({
-        "agent": "orchestrator",
-        "status": "done",
-        "message": f"Decided to fire: {', '.join(agents_firing) if agents_firing else 'None'}",
-        "timestamp": datetime.now(timezone.utc).isoformat()
-    })
+    await swarm_stream.push(
+        {
+            "agent": "orchestrator",
+            "status": "done",
+            "message": f"Decided to fire: {', '.join(agents_firing) if agents_firing else 'None'}",
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }
+    )
 
     # Scheduler agent
     if "scheduler_agent" in agents_firing:
-        await swarm_stream.push({
-            "agent": "scheduler",
-            "status": "running",
-            "message": "Analyzing schedule changes...",
-            "timestamp": datetime.now(timezone.utc).isoformat()
-        })
+        await swarm_stream.push(
+            {
+                "agent": "scheduler",
+                "status": "running",
+                "message": "Analyzing schedule changes...",
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+            }
+        )
         try:
             sp = decision.get("scheduler_payload", {})
             action = sp.get("action", "")
@@ -2117,45 +2224,48 @@ RULES:
                 target_room = sp.get("room", "")
                 # Find the event to delay
                 target = next(
-                    (e for e in schedule if
-                     target_name.lower() in e.get("name","").lower() or
-                     e.get("id","") == sp.get("event_id","")),
-                    None
+                    (
+                        e
+                        for e in schedule
+                        if target_name.lower() in e.get("name", "").lower()
+                        or e.get("id", "") == sp.get("event_id", "")
+                    ),
+                    None,
                 )
                 if not target and target_room:
                     target = next(
-                        (e for e in schedule if target_room.lower() in e.get("room","").lower()),
-                        None
+                        (e for e in schedule if target_room.lower() in e.get("room", "").lower()), None
                     )
                 if target and delay_mins:
-                    target_day  = target.get("day", 1)
+                    target_day = target.get("day", 1)
                     target_room_str = target.get("room", "")
                     changes = []
                     # Cascade all events in same room on same day from that point
                     for e in schedule:
-                        if (e.get("day") == target_day and
-                                target_room_str.lower() in e.get("room","").lower() and
-                                e.get("start_time","") >= target.get("start_time","")):
+                        if (
+                            e.get("day") == target_day
+                            and target_room_str.lower() in e.get("room", "").lower()
+                            and e.get("start_time", "") >= target.get("start_time", "")
+                        ):
                             # Shift start and end
                             for tf in ["start_time", "end_time"]:
                                 try:
                                     h, m = map(int, e[tf].split(":"))
                                     total = h * 60 + m + delay_mins
-                                    e[tf] = f"{total//60:02d}:{total%60:02d}"
+                                    e[tf] = f"{total // 60:02d}:{total % 60:02d}"
                                 except Exception:
                                     pass
-                            changes.append(f"{e['name']}: now {e.get('start_time','')}–{e.get('end_time','')}")
+                            changes.append(
+                                f"{e['name']}: now {e.get('start_time', '')}–{e.get('end_time', '')}"
+                            )
                     # Persist updated schedule to MongoDB
                     db = get_db()
                     eid = ev.get("event_id")
                     if eid:
-                        await db.events.update_one(
-                            {"event_id": eid},
-                            {"$set": {"schedule": schedule}}
-                        )
+                        await db.events.update_one({"event_id": eid}, {"$set": {"schedule": schedule}})
                         # Refresh app.state
                         app.state.active_event = await _db_get_active_event() or ev
-                    
+
                     # ── Proactive: Draft Reschedule Notifications ──────────────────────
                     # Identify all affected emails for the target event
                     affected_emails = set()
@@ -2166,15 +2276,22 @@ RULES:
                     for p in pax:
                         if isinstance(p, dict) and target_id in p.get("registered_events", []):
                             affected_emails.add(p.get("email", "").strip().lower())
-                            
+
                     # Fallback if no specific assignments: notify everyone (demo mode)
                     if not affected_emails:
-                        affected_emails = {p.get("email").strip().lower() for p in pax if isinstance(p, dict) and p.get("email")}
-                        
+                        affected_emails = {
+                            p.get("email").strip().lower()
+                            for p in pax
+                            if isinstance(p, dict) and p.get("email")
+                        }
+
                     if affected_emails:
                         from agents import email_agent
+
                         instr = f"URGENT: Your event '{target.get('name')}' has been delayed by {delay_mins} minutes. It will now take place in {target_room_str}. Sorry for the inconvenience."
-                        notif_res = email_agent.run_email_agent(list(affected_emails), pax_map, event_name_str, instr)
+                        notif_res = email_agent.run_email_agent(
+                            list(affected_emails), pax_map, event_name_str, instr
+                        )
                         email_drafts.extend(notif_res.get("emails", []))
                     # ───────────────────────────────────────────────────────────────────
 
@@ -2184,48 +2301,63 @@ RULES:
                         "error": None,
                     }
                 else:
-                    results["scheduler"] = {"summary": f"Identified delay but couldn't find target event in schedule.", "changes": [], "error": None}
+                    results["scheduler"] = {
+                        "summary": f"Identified delay but couldn't find target event in schedule.",
+                        "changes": [],
+                        "error": None,
+                    }
             elif action == "mark_cancelled":
                 target_name = sp.get("event_name", "")
                 db = get_db()
                 eid = ev.get("event_id")
                 if eid:
                     for e in schedule:
-                        if target_name.lower() in e.get("name","").lower():
+                        if target_name.lower() in e.get("name", "").lower():
                             e["status"] = "cancelled"
                             break
-                    await db.events.update_one(
-                        {"event_id": eid},
-                        {"$set": {"schedule": schedule}}
-                    )
+                    await db.events.update_one({"event_id": eid}, {"$set": {"schedule": schedule}})
                     app.state.active_event = await _db_get_active_event() or ev
-                results["scheduler"] = {"summary": f"Marked '{target_name}' as cancelled.", "changes": [], "error": None}
+                results["scheduler"] = {
+                    "summary": f"Marked '{target_name}' as cancelled.",
+                    "changes": [],
+                    "error": None,
+                }
             else:
-                results["scheduler"] = {"summary": "Schedule reviewed — no changes needed.", "changes": [], "error": None}
-            
-            await swarm_stream.push({
-                "agent": "scheduler",
-                "status": "done",
-                "message": results["scheduler"]["summary"],
-                "timestamp": datetime.now(timezone.utc).isoformat()
-            })
+                results["scheduler"] = {
+                    "summary": "Schedule reviewed — no changes needed.",
+                    "changes": [],
+                    "error": None,
+                }
+
+            await swarm_stream.push(
+                {
+                    "agent": "scheduler",
+                    "status": "done",
+                    "message": results["scheduler"]["summary"],
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                }
+            )
         except Exception as exc:
             results["scheduler"] = {"summary": "", "changes": [], "error": str(exc)}
-            await swarm_stream.push({
-                "agent": "scheduler",
-                "status": "flagged",
-                "message": str(exc),
-                "timestamp": datetime.now(timezone.utc).isoformat()
-            })
+            await swarm_stream.push(
+                {
+                    "agent": "scheduler",
+                    "status": "flagged",
+                    "message": str(exc),
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                }
+            )
 
     # Content agent
     if "content_agent" in agents_firing:
-        await swarm_stream.push({
-            "agent": "content",
-            "status": "running",
-            "message": "Drafting social media posts...",
-            "timestamp": datetime.now(timezone.utc).isoformat()
-        })
+        await swarm_stream.push(
+            {
+                "agent": "content",
+                "status": "running",
+                "message": "Drafting social media posts...",
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+            }
+        )
         try:
             cp = decision.get("content_payload", {})
             ctype = cp.get("type", "general")
@@ -2233,48 +2365,60 @@ RULES:
             branding = ev.get("branding", {})
             ht = " ".join(branding.get("hashtags", []))
             content_llm = ChatOpenAI(model="gpt-4o", temperature=0.7)
-            posts_resp = content_llm.invoke([
-                SystemMessage(content=f"""You are a social media manager for {ev.get('event_name','')}.
+            posts_resp = content_llm.invoke(
+                [
+                    SystemMessage(
+                        content=f"""You are a social media manager for {ev.get("event_name", "")}.
 Hashtags: {ht}
-Instagram: {branding.get('instagram','')}  Twitter: {branding.get('twitter','')}
+Instagram: {branding.get("instagram", "")}  Twitter: {branding.get("twitter", "")}
 
 Write concise, engaging posts for a {ctype} announcement. Return JSON:
-{{"twitter":"","linkedin":"","instagram":"","announcement":""}}"""),
-                HumanMessage(content=details),
-            ])
+{{"twitter":"","linkedin":"","instagram":"","announcement":""}}"""
+                    ),
+                    HumanMessage(content=details),
+                ]
+            )
             raw_posts = posts_resp.content.strip()
             if raw_posts.startswith("```"):
                 raw_posts = raw_posts.split("```")[1]
-                if raw_posts.startswith("json"): raw_posts = raw_posts[4:]
+                if raw_posts.startswith("json"):
+                    raw_posts = raw_posts[4:]
             posts = json.loads(raw_posts.strip())
-            summary = f"Drafted {', '.join(k for k,v in posts.items() if v)} posts."
+            summary = f"Drafted {', '.join(k for k, v in posts.items() if v)} posts."
             results["content"] = {"summary": summary, "posts": posts, "error": None}
-            
-            await swarm_stream.push({
-                "agent": "content",
-                "status": "done",
-                "message": summary,
-                "timestamp": datetime.now(timezone.utc).isoformat()
-            })
+
+            await swarm_stream.push(
+                {
+                    "agent": "content",
+                    "status": "done",
+                    "message": summary,
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                }
+            )
         except Exception as exc:
             results["content"] = {"summary": "", "posts": {}, "error": str(exc)}
-            await swarm_stream.push({
-                "agent": "content",
-                "status": "flagged",
-                "message": str(exc),
-                "timestamp": datetime.now(timezone.utc).isoformat()
-            })
+            await swarm_stream.push(
+                {
+                    "agent": "content",
+                    "status": "flagged",
+                    "message": str(exc),
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                }
+            )
 
     # Email agent
     if "email_agent" in agents_firing:
-        await swarm_stream.push({
-            "agent": "email",
-            "status": "running",
-            "message": "Drafting personalized emails...",
-            "timestamp": datetime.now(timezone.utc).isoformat()
-        })
+        await swarm_stream.push(
+            {
+                "agent": "email",
+                "status": "running",
+                "message": "Drafting personalized emails...",
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+            }
+        )
         try:
             from agents import email_agent
+
             ep = decision.get("email_payload", {})
             filter_role = ep.get("filter_role", "all")
             body_instr = ep.get("body_instruction", payload.message)
@@ -2283,7 +2427,13 @@ Write concise, engaging posts for a {ctype} announcement. Return JSON:
             if filter_role == "all" or not filter_role:
                 target_emails = ["all"]
             else:
-                target_emails = [p.get("email", "").strip().lower() for p in pax if isinstance(p, dict) and p.get("role", "").lower() == filter_role.lower() and p.get("email")]
+                target_emails = [
+                    p.get("email", "").strip().lower()
+                    for p in pax
+                    if isinstance(p, dict)
+                    and p.get("role", "").lower() == filter_role.lower()
+                    and p.get("email")
+                ]
                 if not target_emails:
                     target_emails = ["all"]
 
@@ -2292,44 +2442,47 @@ Write concise, engaging posts for a {ctype} announcement. Return JSON:
 
             # Run the new map-aware email agent
             email_res = email_agent.run_email_agent(
-                target_emails, 
-                pax_map, 
-                event_name_str, 
-                body_instr,
-                content_context=content_context_to_pass
+                target_emails, pax_map, event_name_str, body_instr, content_context=content_context_to_pass
             )
             drafts = email_res.get("emails", [])
             email_drafts.extend(drafts)
-            
-            preview = [{"name": d["name"], "email": d["email"], "subject": d["subject"], "body": d["body"][:200]} for d in drafts[:3]]
-            
+
+            preview = [
+                {"name": d["name"], "email": d["email"], "subject": d["subject"], "body": d["body"][:200]}
+                for d in drafts[:3]
+            ]
+
             summary_text = f"Drafted {len(drafts)} personalised emails."
             if filter_role != "all":
                 summary_text += f" (Filtered by role: {filter_role})"
-                
+
             results["email"] = {
                 "summary": summary_text,
                 "preview": preview,
                 "error": None,
             }
-            
-            await swarm_stream.push({
-                "agent": "email",
-                "status": "done",
-                "message": summary_text,
-                "timestamp": datetime.now(timezone.utc).isoformat()
-            })
+
+            await swarm_stream.push(
+                {
+                    "agent": "email",
+                    "status": "done",
+                    "message": summary_text,
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                }
+            )
         except Exception as exc:
             import traceback as tb
+
             print("EMAIL ERROR:", tb.format_exc())
             results["email"] = {"summary": "", "preview": [], "error": str(exc)}
-            await swarm_stream.push({
-                "agent": "email",
-                "status": "flagged",
-                "message": str(exc)[:60],
-                "timestamp": datetime.now(timezone.utc).isoformat()
-            })
-
+            await swarm_stream.push(
+                {
+                    "agent": "email",
+                    "status": "flagged",
+                    "message": str(exc)[:60],
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                }
+            )
 
     # ── Build display message ────────────────────────────────────────────────
     # Prefer GPT-4o's own display_text for natural, warm responses
@@ -2340,26 +2493,26 @@ Write concise, engaging posts for a {ctype} announcement. Return JSON:
         extra = []
         if results.get("scheduler"):
             r = results["scheduler"]
-            extra.append(f"\n📅 **Scheduler**: {r.get('summary','')}")
+            extra.append(f"\n📅 **Scheduler**: {r.get('summary', '')}")
             if r.get("changes"):
                 extra.extend([f"  - {c}" for c in r["changes"][:6]])
         if results.get("content"):
-            extra.append(f"\n🎨 **Content**: {results['content'].get('summary','')}")
+            extra.append(f"\n🎨 **Content**: {results['content'].get('summary', '')}")
         if results.get("email"):
-            extra.append(f"\n📧 **Email**: {results['email'].get('summary','')}")
+            extra.append(f"\n📧 **Email**: {results['email'].get('summary', '')}")
         display_message = display_text_from_gpt + ("\n" + "\n".join(extra) if extra else "")
     else:
         # Fallback: build from results
         lines = []
         if results.get("scheduler"):
             r = results["scheduler"]
-            lines.append(f"📅 **Scheduler**: {r.get('summary','')}")
+            lines.append(f"📅 **Scheduler**: {r.get('summary', '')}")
             if r.get("changes"):
                 lines.extend([f"  - {c}" for c in r["changes"][:6]])
         if results.get("content"):
-            lines.append(f"🎨 **Content**: {results['content'].get('summary','')}")
+            lines.append(f"🎨 **Content**: {results['content'].get('summary', '')}")
         if results.get("email"):
-            lines.append(f"📧 **Email**: {results['email'].get('summary','')}")
+            lines.append(f"📧 **Email**: {results['email'].get('summary', '')}")
         if not lines:
             lines.append(understood)
         display_message = "\n".join(lines)
@@ -2374,85 +2527,109 @@ Write concise, engaging posts for a {ctype} announcement. Return JSON:
         # Save user message to chat_history
         await db.events.update_one(
             {"event_id": active_eid},
-            {"$push": {"outputs.chat_history": {
-                "role": "user",
-                "content": payload.message,
-                "timestamp": now.isoformat(),
-            }}}
+            {
+                "$push": {
+                    "outputs.chat_history": {
+                        "role": "user",
+                        "content": payload.message,
+                        "timestamp": now.isoformat(),
+                    }
+                }
+            },
         )
 
         # Save assistant message to chat_history
         await db.events.update_one(
             {"event_id": active_eid},
-            {"$push": {"outputs.chat_history": {
-                "role": "assistant",
-                "content": display_message,
-                "timestamp": now.isoformat(),
-                "agents_fired": agents_firing,
-                "run_id": run_id,
-            }}}
+            {
+                "$push": {
+                    "outputs.chat_history": {
+                        "role": "assistant",
+                        "content": display_message,
+                        "timestamp": now.isoformat(),
+                        "agents_fired": agents_firing,
+                        "run_id": run_id,
+                    }
+                }
+            },
         )
 
         # Save generated posts
         if results.get("content") and results["content"].get("posts"):
             await db.events.update_one(
                 {"event_id": active_eid},
-                {"$push": {"outputs.generated_posts": {
-                    "run_id": run_id,
-                    "triggered_by": payload.message,
-                    "timestamp": now.isoformat(),
-                    "posts": results["content"]["posts"],
-                    "approved": False,
-                }}}
+                {
+                    "$push": {
+                        "outputs.generated_posts": {
+                            "run_id": run_id,
+                            "triggered_by": payload.message,
+                            "timestamp": now.isoformat(),
+                            "posts": results["content"]["posts"],
+                            "approved": False,
+                        }
+                    }
+                },
             )
 
         # Save schedule changes
         if results.get("scheduler") and results["scheduler"].get("changes"):
             await db.events.update_one(
                 {"event_id": active_eid},
-                {"$push": {"outputs.schedule_changes": {
-                    "run_id": run_id,
-                    "trigger": payload.message,
-                    "timestamp": now.isoformat(),
-                    "changes": results["scheduler"]["changes"],
-                }}}
+                {
+                    "$push": {
+                        "outputs.schedule_changes": {
+                            "run_id": run_id,
+                            "trigger": payload.message,
+                            "timestamp": now.isoformat(),
+                            "changes": results["scheduler"]["changes"],
+                        }
+                    }
+                },
             )
 
         # Save email drafts
         if email_drafts:
             await db.events.update_one(
                 {"event_id": active_eid},
-                {"$push": {"outputs.email_drafts": {
-                    "run_id": run_id,
-                    "trigger": payload.message,
-                    "timestamp": now.isoformat(),
-                    "recipients": [{"name": d.get("name"), "email": d.get("email")} for d in email_drafts],
-                    "subject": email_drafts[0].get("subject", "") if email_drafts else "",
-                    "drafts": email_drafts,
-                    "approved": False,
-                    "sent": False,
-                }}}
+                {
+                    "$push": {
+                        "outputs.email_drafts": {
+                            "run_id": run_id,
+                            "trigger": payload.message,
+                            "timestamp": now.isoformat(),
+                            "recipients": [
+                                {"name": d.get("name"), "email": d.get("email")} for d in email_drafts
+                            ],
+                            "subject": email_drafts[0].get("subject", "") if email_drafts else "",
+                            "drafts": email_drafts,
+                            "approved": False,
+                            "sent": False,
+                        }
+                    }
+                },
             )
 
         # Audit log in agent_runs collection
-        await db.agent_runs.insert_one({
-            "run_id": run_id,
-            "event_id": active_eid,
-            "trigger": payload.message,
-            "agents_fired": agents_firing,
-            "timestamp": now.isoformat(),
-            "status": "success",
-        })
+        await db.agent_runs.insert_one(
+            {
+                "run_id": run_id,
+                "event_id": active_eid,
+                "trigger": payload.message,
+                "agents_fired": agents_firing,
+                "timestamp": now.isoformat(),
+                "status": "success",
+            }
+        )
 
     res = {
-        "display_message":  display_message,
-        "understood":       understood,
-        "agents_fired":     agents_firing,
-        "results":          results,
-        "email_drafts":     email_drafts,
-        "needs_approval":   decision.get("needs_approval", bool(email_drafts)),
+        "display_message": display_message,
+        "understood": understood,
+        "agents_fired": agents_firing,
+        "results": results,
+        "email_drafts": email_drafts,
+        "needs_approval": decision.get("needs_approval", bool(email_drafts)),
         "approval_message": decision.get("approval_message", f"Send {len(email_drafts)} emails?"),
-        "run_id":           run_id,
+        "run_id": run_id,
     }
     res.update(final_response_fields)
     return res
@@ -2462,10 +2639,12 @@ Write concise, engaging posts for a {ctype} announcement. Return JSON:
 # POST /api/swarm/approve  —  send pre-drafted emails
 # ════════════════════════════════════════════════════════════════
 
+
 @app.post("/api/swarm/approve")
 async def swarm_approve(payload: ApproveRequest):
     """Send the pre-drafted emails via Gmail SMTP after user approval."""
     from dotenv import load_dotenv
+
     load_dotenv()
     gmail_user = os.getenv("GMAIL_USER")
     gmail_pass = os.getenv("GMAIL_APP_PASSWORD")
@@ -2478,8 +2657,8 @@ async def swarm_approve(payload: ApproveRequest):
         try:
             msg = MIMEMultipart("alternative")
             msg["Subject"] = draft.get("subject", "Event Update")
-            msg["From"]    = gmail_user
-            msg["To"]      = draft.get("email", "")
+            msg["From"] = gmail_user
+            msg["To"] = draft.get("email", "")
             msg.attach(MIMEText(draft.get("body", ""), "plain"))
             with smtplib.SMTP_SSL("smtp.gmail.com", 465) as smtp:
                 smtp.login(gmail_user, gmail_pass)
@@ -2494,6 +2673,7 @@ async def swarm_approve(payload: ApproveRequest):
 # ════════════════════════════════════════════════════════════════
 # OUTPUT HISTORY ROUTES  —  read saved outputs from MongoDB
 # ════════════════════════════════════════════════════════════════
+
 
 @app.get("/api/outputs/posts")
 async def get_output_posts():
@@ -2566,7 +2746,7 @@ async def approve_post(payload: dict):
     result = await db.events.update_one(
         {"is_active": True, "outputs.generated_posts.run_id": run_id},
         {"$set": {"outputs.generated_posts.$[elem].approved": True}},
-        array_filters=[{"elem.run_id": run_id}]
+        array_filters=[{"elem.run_id": run_id}],
     )
     return {"status": "ok", "matched": result.matched_count, "modified": result.modified_count}
 
@@ -2574,6 +2754,7 @@ async def approve_post(payload: dict):
 # ════════════════════════════════════════════════════════════════
 # Sample data endpoints (for demo)
 # ════════════════════════════════════════════════════════════════
+
 
 @app.get("/api/sample-data/schedule")
 async def sample_schedule():
@@ -2589,4 +2770,3 @@ async def sample_participants():
     if p.exists():
         return {"csv_text": p.read_text()}
     return {"csv_text": ""}
-

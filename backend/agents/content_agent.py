@@ -51,11 +51,11 @@ def _parse_json_response(text: str) -> Dict[str, Any]:
 
 
 def run_content_agent(
-    event_name: str, 
-    raw_text: str, 
+    event_name: str,
+    raw_text: str,
     target_audience: str,
     image_prompt: str = None,
-    image_style: str = "digital art"
+    image_style: str = "digital art",
 ) -> Dict[str, Any]:
     """
     Generate platform-specific social content for an event.
@@ -125,7 +125,7 @@ def run_content_agent(
             "linkedin": parsed.get("linkedin", ""),
             "instagram": parsed.get("instagram", ""),
             "posting_schedule": parsed.get("posting_schedule", ""),
-            "status": "success"
+            "status": "success",
         }
     except Exception as e:
         _debug_log(
@@ -135,4 +135,3 @@ def run_content_agent(
             {"error_type": type(e).__name__, "error_message": str(e)[:200]},
         )
         return {"status": "error", "message": str(e)}
-

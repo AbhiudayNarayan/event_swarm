@@ -33,14 +33,16 @@ def run_logistics_agent(
 
     llm = ChatOpenAI(model="gpt-4o", temperature=0.3)
     messages = [
-        SystemMessage(content=(
-            "You are an expert event logistics coordinator. "
-            "Assess readiness and return a JSON object with exactly these keys:\n"
-            '{"readiness_score": 0-100, "risks": ["list of risk descriptions"], '
-            '"actions": ["list of immediate action items"]}\n'
-            "Be concise: max 5 risks, max 5 actions. "
-            "Return ONLY the raw JSON, no markdown fences."
-        )),
+        SystemMessage(
+            content=(
+                "You are an expert event logistics coordinator. "
+                "Assess readiness and return a JSON object with exactly these keys:\n"
+                '{"readiness_score": 0-100, "risks": ["list of risk descriptions"], '
+                '"actions": ["list of immediate action items"]}\n'
+                "Be concise: max 5 risks, max 5 actions. "
+                "Return ONLY the raw JSON, no markdown fences."
+            )
+        ),
         HumanMessage(content=json.dumps(prompt_data, default=str)),
     ]
     resp = llm.invoke(messages)
@@ -64,15 +66,15 @@ def suggest_issue_resolution(
 
     llm = ChatOpenAI(model="gpt-4o", temperature=0.3)
     messages = [
-        SystemMessage(content=(
-            "You are an event operations expert. A logistics issue was reported. "
-            "Suggest concrete resolution steps. Return a JSON object:\n"
-            '{"steps": ["step 1", "step 2", ...], "estimated_time": "e.g. 30 minutes"}\n'
-            "Max 5 steps. Return ONLY raw JSON, no markdown."
-        )),
-        HumanMessage(content=(
-            f"Issue: {issue_description}\nRoom: {room}\nSeverity: {severity}"
-        )),
+        SystemMessage(
+            content=(
+                "You are an event operations expert. A logistics issue was reported. "
+                "Suggest concrete resolution steps. Return a JSON object:\n"
+                '{"steps": ["step 1", "step 2", ...], "estimated_time": "e.g. 30 minutes"}\n'
+                "Max 5 steps. Return ONLY raw JSON, no markdown."
+            )
+        ),
+        HumanMessage(content=(f"Issue: {issue_description}\nRoom: {room}\nSeverity: {severity}")),
     ]
     resp = llm.invoke(messages)
     text = resp.content.strip()
