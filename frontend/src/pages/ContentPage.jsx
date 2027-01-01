@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react'
-import { api, StatusBadge } from '../shared'
+import { api } from '../api'
+import { StatusBadge } from '../shared'
 import { toast } from 'react-hot-toast'
 import ReactMarkdown from 'react-markdown'
 import { useEventConfig } from '../EventContext'

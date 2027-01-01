@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react'
-import { API } from './shared'
+import { API, api, getToken } from './api'
 
 const EventContext = createContext(null)
 
@@ -37,20 +37,17 @@ export function EventProvider({ children }) {
   const fetchActiveEvent = useCallback(async () => {
     setIsLoading(true)
     try {
-      const res = await fetch(`${API}/api/events/active`)
-      if (res.ok) {
-        const data = await res.json()
-        if (data.loaded) {
-          setActiveEvent(data)
-          setEventName(data.event_name || '')
-          setEventId(data.event_id || null)
-          setIsLoaded(true)
-        } else {
-          setActiveEvent(null)
-          setEventName('')
-          setEventId(null)
-          setIsLoaded(false)
-        }
+      const { data } = await api.get('/api/events/active')
+      if (data.loaded) {
+        setActiveEvent(data)
+        setEventName(data.event_name || '')
+        setEventId(data.event_id || null)
+        setIsLoaded(true)
+      } else {
+        setActiveEvent(null)
+        setEventName('')
+        setEventId(null)
+        setIsLoaded(false)
       }
     } catch (err) {
       console.error('EventContext: failed to fetch active event', err)
@@ -68,9 +65,8 @@ export function EventProvider({ children }) {
   }, [fetchActiveEvent])
 
   useEffect(() => {
-    const apiBase = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
-    const wsUrl = apiBase.replace(/^http/, 'ws') + '/ws/swarm';
-    const ws = new WebSocket(wsUrl);
+    const ws = new WebSocket(API.replace(/^http/, 'ws') + '/ws/swarm');
+    ws.onopen = () => ws.send(getToken());
 
     ws.onmessage = (event) => {
         try {

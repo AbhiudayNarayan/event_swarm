@@ -113,7 +113,7 @@ def email_node(state: SwarmState) -> SwarmState:
         from agents.email_agent import run
 
         result: Dict[str, Any] = run(
-            new_state["csv_path"],
+            new_state["participants"],
             new_state["email_template"],
         )
         new_state["email_results"] = result

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import { useEventConfig } from '../EventContext'
-import { api } from '../shared'
+import { api } from '../api'
 import toast from 'react-hot-toast'
 
 export default function EventsPage() {

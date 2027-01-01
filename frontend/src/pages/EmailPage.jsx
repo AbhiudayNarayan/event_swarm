@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react'
-import { api } from '../shared'
+import { api } from '../api'
 import { toast } from 'react-hot-toast'
 import { useEventConfig } from '../EventContext'
 import ReactMarkdown from 'react-markdown'

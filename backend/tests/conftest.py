@@ -43,6 +43,13 @@ def no_internet(monkeypatch):
     monkeypatch.setattr(socket, "getaddrinfo", guarded)
 
 
+@pytest.fixture(autouse=True)
+def fresh_ai_limit():
+    import security
+
+    security._recent_ai_requests.clear()
+
+
 @pytest.fixture(scope="session")
 def mongo_uri():
     """Use TEST_MONGODB_URI when given (CI does this), otherwise start a container of our own."""

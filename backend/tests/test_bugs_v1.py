@@ -28,7 +28,6 @@ def test_b03_saving_settings_keeps_budget_expenses_and_history(client, event, da
     assert saved["outputs"]["chat_history"] == event["outputs"]["chat_history"]
 
 
-@pytest.mark.xfail(strict=True, reason="B05")
 def test_b05_upload_name_cannot_reach_another_file(client, tmp_path, monkeypatch):
     import main
 

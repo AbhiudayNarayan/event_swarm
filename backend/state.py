@@ -12,7 +12,7 @@ class SwarmState(TypedDict):
     event_name: str
     raw_text: str
     target_audience: str
-    csv_path: str
+    participants: List[Dict[str, Any]]
     email_template: str
     events: List[Dict[str, Any]]
     generated_posts: Dict[str, Any]

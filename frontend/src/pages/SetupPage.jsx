@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'react-hot-toast'
 import { useEventConfig } from '../EventContext'
-import { api } from '../shared'
+import { api } from '../api'
 
 export default function SetupPage() {
   const navigate = useNavigate()

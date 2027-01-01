@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react'
-import { api } from '../shared'
+import { api } from '../api'
 import { toast } from 'react-hot-toast'
 
 export default function QAPage() {

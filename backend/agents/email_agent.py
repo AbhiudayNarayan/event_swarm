@@ -1,6 +1,5 @@
 from typing import Any, Dict, List, Optional
 
-import pandas as pd
 from dotenv import load_dotenv
 from llm import chat_model
 from langchain_core.messages import SystemMessage, HumanMessage
@@ -19,36 +18,13 @@ load_dotenv()
 
 
 def is_valid_email(email: Any) -> bool:
-    """
-    Basic email validation.
-    Checks that the email contains '@' and a '.' after '@'.
-    """
-    if pd.isna(email):
-        return False
-
-    email = str(email).strip()
-
-    if not email:
-        return False
-
-    if "@" not in email:
-        return False
-
-    domain = email.split("@", 1)[1]
-
-    return "." in domain
+    """Basic check: something@something.something"""
+    name, _, domain = str(email or "").strip().partition("@")
+    return bool(name) and "." in domain.strip(".") and " " not in name + domain
 
 
 def clean_value(value: Any, default: str = "") -> str:
-    """
-    Convert a CSV value into a clean string.
-    """
-    if pd.isna(value):
-        return default
-
-    value = str(value).strip()
-
-    return value if value else default
+    return str(value or "").strip() or default
 
 
 def replace_placeholders(template: str, name: str, role: str, team_name: str) -> str:
@@ -64,55 +40,17 @@ def replace_placeholders(template: str, name: str, role: str, team_name: str) ->
 # ---------------------------------------------------------
 
 
-def run(csv_path: str, email_template: str) -> Dict[str, Any]:
+def run(people: List[Dict[str, Any]], email_template: str) -> Dict[str, Any]:
+    """Write one version of the template for each role and fill it in for each person.
+
+    Each person needs: name, email, role, team_name.
     """
-    Read participant information from a CSV file, segment users
-    by role, generate role-specific email templates using GPT,
-    personalize the templates, and return email previews.
-
-    Expected CSV columns:
-        name
-        email
-        role
-        team_name
-    """
-
-    # -----------------------------------------------------
-    # 1. Load CSV
-    # -----------------------------------------------------
-
-    try:
-        df = pd.read_csv(csv_path, on_bad_lines="skip")
-
-    except Exception as first_error:
-        try:
-            # Fallback for older pandas versions
-            df = pd.read_csv(csv_path, error_bad_lines=False)
-
-        except Exception as second_error:
-            raise ValueError(f"Failed to read CSV file: {first_error}") from second_error
-
-    # -----------------------------------------------------
-    # 2. Ensure Required Columns Exist
-    # -----------------------------------------------------
-
-    required_columns = ["name", "email", "role", "team_name"]
-
-    for column in required_columns:
-        if column not in df.columns:
-            df[column] = ""
-
-    # -----------------------------------------------------
-    # 3. Validate Email Addresses
-    # -----------------------------------------------------
-
-    valid_rows = []
-
-    for _, row in df.iterrows():
-        email = clean_value(row["email"])
-
-        if is_valid_email(email):
-            valid_rows.append(row)
+    columns = ("name", "email", "role", "team_name")
+    valid_rows = [
+        {column: person.get(column, "") for column in columns}
+        for person in people
+        if is_valid_email(person.get("email"))
+    ]
 
     # -----------------------------------------------------
     # 4. Return Empty Result If No Valid Recipients

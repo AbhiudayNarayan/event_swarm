@@ -1,5 +1,6 @@
 import React from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
+import { signOut } from './api'
 import { useEventConfig } from './EventContext'
 
 export default function Layout({ children }) {
@@ -132,6 +133,7 @@ export default function Layout({ children }) {
 
         <div className="sidebar-footer">
           AI agents · LangGraph
+          <button className="btn-sm" style={{ marginLeft: '8px' }} onClick={signOut}>Sign out</button>
         </div>
       </aside>
 

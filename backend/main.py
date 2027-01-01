@@ -4,7 +4,17 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile, Request, WebSocket, WebSocketDisconnect
+from fastapi import (
+    Depends,
+    FastAPI,
+    File,
+    Form,
+    HTTPException,
+    UploadFile,
+    Request,
+    WebSocket,
+    WebSocketDisconnect,
+)
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 import smtplib
@@ -16,6 +26,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+import security
 from llm import chat_model
 from db import get_db, serialize_doc, fresh_outputs
 
@@ -24,6 +35,7 @@ from agents.qa_agent import run_qa_agent
 from agents.scheduler_agent import run_scheduler_agent
 from orchestrator import swarm_app
 from state import SwarmState
+from tools.uploads import decode_text, read_limited, read_people_table
 
 
 class SwarmStreamManager:
@@ -31,7 +43,6 @@ class SwarmStreamManager:
         self.active: WebSocket | None = None
 
     async def connect(self, websocket: WebSocket):
-        await websocket.accept()
         self.active = websocket
 
     def disconnect(self):
@@ -62,7 +73,7 @@ class SwarmRequest(BaseModel):
     event_name: str = ""
     raw_text: str = ""
     target_audience: str = ""
-    csv_path: str = ""
+    participants: List[dict] = []
     email_template: str = ""
     events: List[dict] = []
 
@@ -74,12 +85,15 @@ class QARequest(BaseModel):
     generated_posts: Dict[str, Any]
 
 
-app = FastAPI(title="Event Logistics Swarm API")
+_docs = {} if security.is_development() else {"docs_url": None, "redoc_url": None, "openapi_url": None}
+app = FastAPI(title="Event Logistics Swarm API", **_docs)
 
+# The last one added runs first. CORS must be outside, or the browser cannot read a 401.
+app.add_middleware(security.RequireToken)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=security.allowed_origins(),
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -87,6 +101,8 @@ app.add_middleware(
 
 @app.websocket("/ws/swarm")
 async def websocket_swarm(websocket: WebSocket):
+    if not await security.accept_websocket(websocket):
+        return
     await swarm_stream.connect(websocket)
     try:
         while True:
@@ -100,7 +116,12 @@ def read_root():
     return {"status": "Backend is running!"}
 
 
-@app.post("/api/content")
+@app.get("/healthz")
+def healthz():
+    return {"status": "ok"}
+
+
+@app.post("/api/content", dependencies=[Depends(security.ai_limit)])
 async def content_endpoint(payload: ContentRequest):
     try:
         result = run_content_agent(
@@ -168,7 +189,7 @@ async def budget_setup(request: Request):
     return {"success": True, "total": total}
 
 
-@app.post("/api/budget/expense")
+@app.post("/api/budget/expense", dependencies=[Depends(security.ai_limit)])
 async def add_budget_expense(request: Request):
     from datetime import datetime
 
@@ -247,7 +268,7 @@ async def delete_budget_expense(expense_id: str):
     return {"success": True}
 
 
-@app.post("/api/budget/analyse")
+@app.post("/api/budget/analyse", dependencies=[Depends(security.ai_limit)])
 async def budget_analyse():
     from agents.budget_agent import run_budget_agent
 
@@ -363,7 +384,7 @@ async def update_logistics_item(item_id: str, request: Request):
     return {"success": True}
 
 
-@app.post("/api/logistics/issue")
+@app.post("/api/logistics/issue", dependencies=[Depends(security.ai_limit)])
 async def create_logistics_issue(request: Request):
     from datetime import datetime
     from agents.logistics_agent import suggest_issue_resolution
@@ -408,7 +429,7 @@ async def update_logistics_issue(issue_id: str, request: Request):
     return {"success": True}
 
 
-@app.post("/api/logistics/analyse")
+@app.post("/api/logistics/analyse", dependencies=[Depends(security.ai_limit)])
 async def logistics_analyse():
     from agents.logistics_agent import run_logistics_agent
     from datetime import datetime
@@ -437,38 +458,23 @@ async def logistics_analyse():
     return result
 
 
-UPLOAD_DIR = Path(__file__).parent / "uploads"
-UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-
-
-@app.post("/api/email")
+@app.post("/api/email", dependencies=[Depends(security.ai_limit)])
 async def email_endpoint(
     file: UploadFile = File(...),
     template: str = Form(...),
 ):
-    file_path: Optional[Path] = None
+    people = await read_people_table(file)
     try:
-        file_path = UPLOAD_DIR / file.filename
-        contents = await file.read()
-        file_path.write_bytes(contents)
-
         from agents.email_agent import run
 
-        result = run(csv_path=str(file_path), email_template=template)
-        return result
+        return run(people, template)
     except Exception as e:
         from fastapi.responses import JSONResponse
 
         return JSONResponse(status_code=500, content={"error": str(e)})
-    finally:
-        if file_path and file_path.exists():
-            try:
-                file_path.unlink()
-            except Exception:
-                pass
 
 
-@app.post("/api/schedule")
+@app.post("/api/schedule", dependencies=[Depends(security.ai_limit)])
 async def schedule_endpoint(payload: ScheduleRequest):
     try:
         result = run_scheduler_agent(payload.events)
@@ -488,7 +494,7 @@ class ScheduleDelayRequest(BaseModel):
     all_events: List[dict]
 
 
-@app.post("/api/schedule/parse")
+@app.post("/api/schedule/parse", dependencies=[Depends(security.ai_limit)])
 async def schedule_parse_endpoint(payload: ScheduleParseRequest):
     try:
         from dotenv import load_dotenv
@@ -557,7 +563,7 @@ async def schedule_parse_endpoint(payload: ScheduleParseRequest):
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 
-@app.post("/api/schedule/delay")
+@app.post("/api/schedule/delay", dependencies=[Depends(security.ai_limit)])
 async def schedule_delay_endpoint(payload: ScheduleDelayRequest):
     try:
         from dotenv import load_dotenv
@@ -683,14 +689,14 @@ async def schedule_delay_endpoint(payload: ScheduleDelayRequest):
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 
-@app.post("/api/swarm/run")
+@app.post("/api/swarm/run", dependencies=[Depends(security.ai_limit)])
 async def swarm_run_endpoint(payload: SwarmRequest):
     try:
         initial_state: SwarmState = {
             "event_name": payload.event_name,
             "raw_text": payload.raw_text,
             "target_audience": payload.target_audience,
-            "csv_path": payload.csv_path,
+            "participants": payload.participants,
             "email_template": payload.email_template,
             "events": payload.events,
             "generated_posts": {},
@@ -717,7 +723,7 @@ async def swarm_run_endpoint(payload: SwarmRequest):
         raise HTTPException(status_code=500, detail=str(e)) from e
 
 
-@app.post("/api/qa")
+@app.post("/api/qa", dependencies=[Depends(security.ai_limit)])
 async def qa_endpoint(payload: QARequest):
     try:
         context: Dict[str, Any] = {
@@ -852,7 +858,7 @@ class TrackerFeedbackRequest(BaseModel):
     delay_minutes: int
 
 
-@app.post("/api/tracker/feedback")
+@app.post("/api/tracker/feedback", dependencies=[Depends(security.ai_limit)])
 async def tracker_feedback_endpoint(payload: TrackerFeedbackRequest):
     try:
         from dotenv import load_dotenv
@@ -917,7 +923,7 @@ def _call_gpt(system_prompt: str, user_content: str) -> str:
     return text.strip()
 
 
-@app.post("/api/parse/schedule")
+@app.post("/api/parse/schedule", dependencies=[Depends(security.ai_limit)])
 async def parse_schedule_endpoint(
     file: Optional[UploadFile] = File(None),
     plain_text: str = Form(""),
@@ -926,8 +932,7 @@ async def parse_schedule_endpoint(
     try:
         raw_content = ""
         if file and file.filename:
-            raw_bytes = await file.read()
-            raw_content = raw_bytes.decode("utf-8", errors="replace")
+            raw_content = decode_text(await read_limited(file))
         elif plain_text.strip():
             raw_content = plain_text.strip()
         else:
@@ -957,13 +962,15 @@ async def parse_schedule_endpoint(
         summary = f"Found {len(events)} events across {len(days)} day(s) in {len(rooms)} venue(s)"
 
         return {"events": events, "summary": summary}
+    except HTTPException:
+        raise
     except Exception as e:
         from fastapi.responses import JSONResponse
 
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 
-@app.post("/api/parse/participants")
+@app.post("/api/parse/participants", dependencies=[Depends(security.ai_limit)])
 async def parse_participants_endpoint(
     file: Optional[UploadFile] = File(None),
     plain_text: str = Form(""),
@@ -972,8 +979,7 @@ async def parse_participants_endpoint(
     try:
         raw_content = ""
         if file and file.filename:
-            raw_bytes = await file.read()
-            raw_content = raw_bytes.decode("utf-8", errors="replace")
+            raw_content = decode_text(await read_limited(file))
         elif plain_text.strip():
             raw_content = plain_text.strip()
         else:
@@ -1000,13 +1006,15 @@ async def parse_participants_endpoint(
         summary = f"Found {len(participants)} people: {role_str}"
 
         return {"participants": participants, "summary": summary}
+    except HTTPException:
+        raise
     except Exception as e:
         from fastapi.responses import JSONResponse
 
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 
-@app.post("/api/parse/sponsors")
+@app.post("/api/parse/sponsors", dependencies=[Depends(security.ai_limit)])
 async def parse_sponsors_endpoint(
     file: Optional[UploadFile] = File(None),
     plain_text: str = Form(""),
@@ -1015,8 +1023,7 @@ async def parse_sponsors_endpoint(
     try:
         raw_content = ""
         if file and file.filename:
-            raw_bytes = await file.read()
-            raw_content = raw_bytes.decode("utf-8", errors="replace")
+            raw_content = decode_text(await read_limited(file))
         elif plain_text.strip():
             raw_content = plain_text.strip()
         else:
@@ -1042,10 +1049,19 @@ async def parse_sponsors_endpoint(
         summary = f"Found {len(sponsors)} sponsors: {tier_str}"
 
         return {"sponsors": sponsors, "summary": summary}
+    except HTTPException:
+        raise
     except Exception as e:
         from fastapi.responses import JSONResponse
 
         return JSONResponse(status_code=500, content={"error": str(e)})
+
+
+def _sample_participants() -> List[dict]:
+    import csv
+
+    with open(SAMPLE_DATA_DIR / "sample_participants.csv", encoding="utf-8", newline="") as sample:
+        return list(csv.DictReader(sample))
 
 
 class ScenarioRequest(BaseModel):
@@ -1053,7 +1069,7 @@ class ScenarioRequest(BaseModel):
     context: Dict[str, Any] = {}
 
 
-@app.post("/api/swarm/scenario")
+@app.post("/api/swarm/scenario", dependencies=[Depends(security.ai_limit)])
 async def swarm_scenario_endpoint(payload: ScenarioRequest):
     """Run the full LangGraph swarm with a real scenario context."""
     try:
@@ -1119,7 +1135,7 @@ async def swarm_scenario_endpoint(payload: ScenarioRequest):
             "event_name": ctx.get("event_name", "Neurathon '26"),
             "raw_text": raw_text,
             "target_audience": ctx.get("target_audience", "students, developers, and tech enthusiasts"),
-            "csv_path": str(SAMPLE_DATA_DIR / "sample_participants.csv"),
+            "participants": _sample_participants(),
             "email_template": email_template,
             "events": ctx.get("events", []),
             "generated_posts": {},
@@ -1290,6 +1306,7 @@ async def _migrate_json_files_to_mongo():
 
 @app.on_event("startup")
 async def startup_load_active_event():
+    security.check_settings()
     await _migrate_json_files_to_mongo()
     ev = await _db_get_active_event()
     if ev:
@@ -1711,7 +1728,7 @@ def _parse_participants(csv_text: str) -> List[Dict]:
     return participants
 
 
-@app.post("/api/setup/context")
+@app.post("/api/setup/context", dependencies=[Depends(security.ai_limit)])
 async def save_setup_context(
     event_name: str = Form(""),
     event_date: str = Form(""),
@@ -1794,8 +1811,7 @@ async def save_setup_context(
     events: List[Dict] = existing.get("schedule", [])
     raw_sched = schedule_json.strip() or schedule_natural.strip()
     if schedule_file and schedule_file.filename:
-        sched_bytes = await schedule_file.read()
-        raw_sched = sched_bytes.decode("utf-8", errors="replace")
+        raw_sched = decode_text(await read_limited(schedule_file))
 
     if raw_sched:
         parsed = _parse_schedule(raw_sched)
@@ -1806,8 +1822,7 @@ async def save_setup_context(
     participants: List[Dict] = existing.get("participants", [])
     csv_text = participants_csv
     if participants_file and participants_file.filename:
-        raw_bytes = await participants_file.read()
-        csv_text = raw_bytes.decode("utf-8", errors="replace")
+        csv_text = decode_text(await read_limited(participants_file))
     if not csv_text.strip() and participants_natural.strip():
         csv_text = participants_natural  # natural language → the AI model parse
     if csv_text.strip():
@@ -1950,7 +1965,7 @@ class ApproveRequest(BaseModel):
     email_drafts: List[Dict[str, Any]]
 
 
-@app.post("/api/swarm/chat")
+@app.post("/api/swarm/chat", dependencies=[Depends(security.ai_limit)])
 async def swarm_chat(payload: ChatRequest):
     """Natural language → the AI model decides agents → fires them → returns results."""
     import traceback as _tb

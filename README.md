@@ -70,6 +70,10 @@ Create `backend/.env`:
 OPENAI_API_KEY=your_openai_key
 MONGODB_URI=mongodb://localhost:27017
 MONGODB_DB=event_swarm
+# The password for the sign-in screen, at least 32 characters. Create one with:
+#   python -c "import secrets; print(secrets.token_urlsafe(32))"
+ADMIN_TOKEN=paste_your_random_password_here
+ENV=development
 ```
 
 Run the API:
