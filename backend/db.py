@@ -7,10 +7,10 @@ Collections:
 
 import os
 from dotenv import load_dotenv
+
 load_dotenv()
 
 from motor.motor_asyncio import AsyncIOMotorClient
-from bson import ObjectId
 
 _client = None
 _db = None

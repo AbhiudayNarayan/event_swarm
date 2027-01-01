@@ -1,10 +1,11 @@
 import React from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
+import { signOut } from './api'
 import { useEventConfig } from './EventContext'
 
 export default function Layout({ children }) {
   const location = useLocation()
-  const { eventName } = useEventConfig()
+  const { eventName, isConnected } = useEventConfig()
 
   const getPageTitle = (path) => {
     switch (path) {
@@ -34,10 +35,6 @@ export default function Layout({ children }) {
               <h1>EL Swarm</h1>
               <p>{eventName || 'No Active Event'}</p>
             </div>
-          </div>
-          <div className="system-status">
-            <span className="status-dot"></span>
-            System Live
           </div>
         </div>
 
@@ -131,7 +128,8 @@ export default function Layout({ children }) {
         </nav>
 
         <div className="sidebar-footer">
-          GPT-4o · LangGraph
+          AI agents · LangGraph
+          <button className="btn-sm" style={{ marginLeft: '8px' }} onClick={signOut}>Sign out</button>
         </div>
       </aside>
 
@@ -139,8 +137,8 @@ export default function Layout({ children }) {
         <header className="top-bar">
           <div className="page-title">{getPageTitle(location.pathname)}</div>
           <div className="api-badge">
-            <span className="material-symbols-outlined" style={{ fontSize: '14px', color: 'var(--green)' }}>check_circle</span>
-            Backend Connected
+            <span className="material-symbols-outlined" style={{ fontSize: '14px', color: isConnected ? 'var(--green)' : 'var(--red)' }}>{isConnected ? 'check_circle' : 'error'}</span>
+            {isConnected === null ? 'Connecting…' : isConnected ? 'Backend connected' : 'No connection to the backend'}
           </div>
         </header>
 

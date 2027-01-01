@@ -1,9 +1,11 @@
-import React from 'react'
+import React, { useEffect, useState } from 'react'
 import { BrowserRouter, Routes, Route } from 'react-router-dom'
 import { Toaster } from 'react-hot-toast'
+import { getToken, SIGNED_OUT } from './api'
 import { EventProvider, useEventConfig } from './EventContext'
 import Layout from './Layout'
 import OnboardingTour from './components/OnboardingTour'
+import SignIn from './components/SignIn'
 import EventsPage from './pages/EventsPage'
 import Dashboard from './pages/Dashboard'
 import SetupPage from './pages/SetupPage'
@@ -52,6 +54,16 @@ function AppContent() {
 }
 
 function App() {
+  const [signedIn, setSignedIn] = useState(() => Boolean(getToken()))
+
+  useEffect(() => {
+    const onSignedOut = () => setSignedIn(false)
+    window.addEventListener(SIGNED_OUT, onSignedOut)
+    return () => window.removeEventListener(SIGNED_OUT, onSignedOut)
+  }, [])
+
+  if (!signedIn) return <SignIn onSignedIn={() => setSignedIn(true)} />
+
   return (
     <EventProvider>
       <AppContent />

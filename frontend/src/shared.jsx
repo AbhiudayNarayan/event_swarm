@@ -1,8 +1,4 @@
-import axios from 'axios'
 import React from 'react'
-
-export const API = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000"
-export const api = axios.create({ baseURL: API })
 
 export function StatusBadge({ status }) {
   let statusClass = 'badge-idle'
