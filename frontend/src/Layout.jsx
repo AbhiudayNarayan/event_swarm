@@ -131,7 +131,7 @@ export default function Layout({ children }) {
         </nav>
 
         <div className="sidebar-footer">
-          GPT-4o · LangGraph
+          AI agents · LangGraph
         </div>
       </aside>
 

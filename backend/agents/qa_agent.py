@@ -4,7 +4,7 @@ import time
 from typing import Any, Dict
 
 from dotenv import load_dotenv
-from langchain_openai import ChatOpenAI
+from llm import chat_model
 
 
 load_dotenv()
@@ -56,7 +56,7 @@ def run_qa_agent(question: str, context: Dict[str, Any]) -> Dict[str, str]:
             },
         )
 
-        llm = ChatOpenAI(model="gpt-4o")
+        llm = chat_model()
 
         schedule_snippet = json.dumps(schedule, indent=2) if schedule else "[]"
         posts_snippet = json.dumps(generated_posts, indent=2) if generated_posts else "{}"

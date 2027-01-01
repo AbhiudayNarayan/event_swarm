@@ -16,6 +16,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+from llm import chat_model
 from db import get_db, serialize_doc, fresh_outputs
 
 from agents.content_agent import run_content_agent
@@ -494,10 +495,9 @@ async def schedule_parse_endpoint(payload: ScheduleParseRequest):
 
         load_dotenv()
         import json
-        from langchain_openai import ChatOpenAI
         from langchain_core.messages import SystemMessage, HumanMessage
 
-        llm = ChatOpenAI(model="gpt-4o", temperature=0)
+        llm = chat_model(temperature=0)
         messages = [
             SystemMessage(
                 content="Parse the event schedule from natural language into a JSON array. Each event must have: id (E001, E002...), name, speaker (empty string if none), start_time (HH:MM 24hr), end_time (HH:MM 24hr), room. Return ONLY the raw JSON array, no markdown, no explanation."
@@ -563,7 +563,6 @@ async def schedule_delay_endpoint(payload: ScheduleDelayRequest):
         from dotenv import load_dotenv
 
         load_dotenv()
-        from langchain_openai import ChatOpenAI
         from langchain_core.messages import SystemMessage, HumanMessage
 
         all_events = payload.all_events
@@ -622,8 +621,8 @@ async def schedule_delay_endpoint(payload: ScheduleDelayRequest):
                     }
                 )
 
-        # GPT-4o impact summary
-        llm = ChatOpenAI(model="gpt-4o", temperature=0.4)
+        # the AI model impact summary
+        llm = chat_model(temperature=0.4)
         user_prompt = f"Event: {payload.delayed_event_name} ran {delay_mins} minutes over. Affected sessions: {affected_events}. Full schedule: {all_events}"
         messages = [
             SystemMessage(
@@ -860,10 +859,9 @@ async def tracker_feedback_endpoint(payload: TrackerFeedbackRequest):
 
         load_dotenv()
 
-        from langchain_openai import ChatOpenAI
         from langchain_core.messages import SystemMessage, HumanMessage
 
-        llm = ChatOpenAI(model="gpt-4o", temperature=0.7)
+        llm = chat_model(temperature=0.7)
         system_prompt = "You are an intelligent event operations assistant helping manage a live technical hackathon. Based on organizer feedback about a completed session, provide a brief actionable recommendation for the next session. Be specific, concise, and practical. Maximum 3 sentences."
 
         user_prompt = f"""Event completed: {payload.event_name}
@@ -891,7 +889,7 @@ What adjustments should be made for the next event?
 
 
 # ════════════════════════════════════════════════
-# PHASE B — GPT-4o Parse Endpoints (NEW)
+# PHASE B — the AI model Parse Endpoints (NEW)
 # ════════════════════════════════════════════════
 
 SAMPLE_DATA_DIR = Path(__file__).parent / "sample_data"
@@ -902,14 +900,13 @@ class ParseTextRequest(BaseModel):
 
 
 def _call_gpt(system_prompt: str, user_content: str) -> str:
-    """Helper: call GPT-4o and return raw string response."""
+    """Helper: call the AI model and return raw string response."""
     from dotenv import load_dotenv
 
     load_dotenv()
-    from langchain_openai import ChatOpenAI
     from langchain_core.messages import SystemMessage, HumanMessage
 
-    llm = ChatOpenAI(model="gpt-4o", temperature=0)
+    llm = chat_model(temperature=0)
     resp = llm.invoke([SystemMessage(content=system_prompt), HumanMessage(content=user_content)])
     text = resp.content.strip()
     if text.startswith("```"):
@@ -1600,14 +1597,13 @@ class SetupContextRequest(BaseModel):
 
 
 def _gpt_parse(system_prompt: str, user_text: str) -> Any:
-    """Helper: call GPT-4o to parse text into structured data. Returns parsed Python obj."""
+    """Helper: call the AI model to parse text into structured data. Returns parsed Python obj."""
     from dotenv import load_dotenv
 
     load_dotenv()
-    from langchain_openai import ChatOpenAI
     from langchain_core.messages import SystemMessage, HumanMessage
 
-    llm = ChatOpenAI(model="gpt-4o", temperature=0)
+    llm = chat_model(temperature=0)
     resp = llm.invoke([SystemMessage(content=system_prompt), HumanMessage(content=user_text[:4000])])
     text = resp.content.strip()
     if text.startswith("```"):
@@ -1619,7 +1615,7 @@ def _gpt_parse(system_prompt: str, user_text: str) -> Any:
 
 
 def _parse_schedule(raw: str) -> List[Dict]:
-    """Direct JSON parse, GPT-4o fallback."""
+    """Direct JSON parse, the AI model fallback."""
     raw = raw.strip()
     if raw.startswith("```"):
         parts = raw.split("```")
@@ -1653,7 +1649,7 @@ def _parse_schedule(raw: str) -> List[Dict]:
 
 
 def _parse_participants(csv_text: str) -> List[Dict]:
-    """CSV DictReader first, GPT-4o fallback."""
+    """CSV DictReader first, the AI model fallback."""
     import io
     import csv as csvlib
 
@@ -1813,7 +1809,7 @@ async def save_setup_context(
         raw_bytes = await participants_file.read()
         csv_text = raw_bytes.decode("utf-8", errors="replace")
     if not csv_text.strip() and participants_natural.strip():
-        csv_text = participants_natural  # natural language → GPT-4o parse
+        csv_text = participants_natural  # natural language → the AI model parse
     if csv_text.strip():
         parsed_p = _parse_participants(csv_text)
         if parsed_p:
@@ -1956,7 +1952,7 @@ class ApproveRequest(BaseModel):
 
 @app.post("/api/swarm/chat")
 async def swarm_chat(payload: ChatRequest):
-    """Natural language → GPT-4o decides agents → fires them → returns results."""
+    """Natural language → the AI model decides agents → fires them → returns results."""
     import traceback as _tb
 
     try:
@@ -1970,7 +1966,6 @@ async def _swarm_chat_inner(payload: ChatRequest):
     from dotenv import load_dotenv
 
     load_dotenv()
-    from langchain_openai import ChatOpenAI
     from langchain_core.messages import SystemMessage, HumanMessage
 
     # ── ALWAYS do a fresh DB read — app.state can go stale between requests ──
@@ -2051,7 +2046,7 @@ async def _swarm_chat_inner(payload: ChatRequest):
         },
     }
 
-    # ── Step 1: GPT-4o decision ──────────────────────────────────────────────
+    # ── Step 1: the AI model decision ──────────────────────────────────────────────
     decision_prompt = f"""You are the master Event Logistics Orchestrator for {event_name_str}.
 You are helpful, warm, and highly proactive. You are not just a router; you are a smart coordinator.
 
@@ -2130,7 +2125,7 @@ RULES:
         (HumanMessage if m.role == "user" else SystemMessage)(content=m.content) for m in payload.history[-8:]
     ]
 
-    llm = ChatOpenAI(model="gpt-4o", temperature=0.2)
+    llm = chat_model(temperature=0.2)
 
     user_content = payload.message
 
@@ -2352,7 +2347,7 @@ RULES:
             details = cp.get("details", payload.message)
             branding = ev.get("branding", {})
             ht = " ".join(branding.get("hashtags", []))
-            content_llm = ChatOpenAI(model="gpt-4o", temperature=0.7)
+            content_llm = chat_model(temperature=0.7)
             posts_resp = content_llm.invoke(
                 [
                     SystemMessage(
@@ -2473,7 +2468,7 @@ Write concise, engaging posts for a {ctype} announcement. Return JSON:
             )
 
     # ── Build display message ────────────────────────────────────────────────
-    # Prefer GPT-4o's own display_text for natural, warm responses
+    # Prefer the AI model's own display_text for natural, warm responses
     display_text_from_gpt = decision.get("display_text", "")
 
     if display_text_from_gpt:

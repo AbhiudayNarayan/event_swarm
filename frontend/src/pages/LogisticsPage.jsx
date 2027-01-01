@@ -233,7 +233,7 @@ export default function LogisticsPage() {
 
           {readinessResult && (
             <div className="output-terminal" style={{ marginTop: '1rem' }}>
-              <p style={{ fontWeight: 700, color: 'var(--cyan)', marginBottom: '8px' }}>🤖 GPT-4o Readiness Report</p>
+              <p style={{ fontWeight: 700, color: 'var(--cyan)', marginBottom: '8px' }}>🤖 AI Readiness Report</p>
               {readinessResult.risks?.length > 0 && (
                 <>
                   <p style={{ fontWeight: 600, color: 'var(--red)', marginBottom: '4px' }}>Risks:</p>

@@ -283,7 +283,7 @@ export default function SchedulerPage() {
             <>
               <p className="output-label" style={{ marginBottom: '8px' }}>Live Event Monitor</p>
               <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginBottom: '1.25rem' }}>
-                Report a delay or cancel an event. Delay analysis uses GPT-4o to calculate downstream impact.
+                Report a delay or cancel an event. Delay analysis uses AI to calculate downstream impact.
               </p>
 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(270px, 1fr))', gap: '1rem', marginBottom: '2rem' }}>
@@ -335,7 +335,7 @@ export default function SchedulerPage() {
                     </>
                   ) : <p style={{ color: 'var(--green)' }}>✅ No downstream events affected</p>}
                   <div style={{ background: 'var(--bg-input)', borderRadius: '10px', padding: '1rem', marginTop: '1rem' }}>
-                    <p style={{ color: 'var(--cyan)', fontWeight: 700, fontSize: '12px', marginBottom: '4px' }}>🤖 GPT-4o Suggestion</p>
+                    <p style={{ color: 'var(--cyan)', fontWeight: 700, fontSize: '12px', marginBottom: '4px' }}>🤖 AI Suggestion</p>
                     <p style={{ lineHeight: 1.7 }}>{delayResult.suggestion}</p>
                   </div>
                   <div style={{ background: 'rgba(255,82,82,0.07)', border: '1px solid rgba(255,82,82,0.2)', borderRadius: '10px', padding: '1rem', marginTop: '1rem' }}>

@@ -223,7 +223,7 @@ export default function EmailPage() {
     <div className="page-body">
       <div className="page-header-card">
         <h1>Email Agent</h1>
-        <p>GPT-4o personalizes emails per role · Human approval required before send</p>
+        <p>AI personalizes emails per role · Human approval required before send</p>
         {eventName && <div style={{ marginTop: '12px', display: 'inline-block', background: 'rgba(74,144,255,0.1)', color: 'var(--blue)', padding: '4px 12px', borderRadius: '4px', fontSize: '13px', fontWeight: '600' }}>Active Data Source: {eventName}</div>}
       </div>
 

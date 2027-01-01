@@ -1,7 +1,7 @@
 import json
 from typing import Any, Dict, List
 
-from langchain_openai import ChatOpenAI
+from llm import chat_model
 
 from tools.conflict_checker import check_conflicts
 
@@ -41,7 +41,7 @@ def run_scheduler_agent(events: List[Dict[str, Any]]) -> Dict[str, Any]:
                 "had_conflicts": False,
             }
 
-        llm = ChatOpenAI(model="gpt-4o")
+        llm = chat_model()
 
         system_prompt = (
             "You are an expert event scheduler. Think step by step.\n"

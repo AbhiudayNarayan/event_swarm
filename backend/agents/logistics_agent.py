@@ -1,8 +1,8 @@
-"""Logistics Tracking Agent — GPT-4o-powered readiness assessment and issue resolution."""
+"""Logistics Tracking Agent — AI readiness assessment and issue resolution."""
 
 import json
 from dotenv import load_dotenv
-from langchain_openai import ChatOpenAI
+from llm import chat_model
 from langchain_core.messages import SystemMessage, HumanMessage
 
 load_dotenv()
@@ -31,7 +31,7 @@ def run_logistics_agent(
         "instruction": instruction,
     }
 
-    llm = ChatOpenAI(model="gpt-4o", temperature=0.3)
+    llm = chat_model(temperature=0.3)
     messages = [
         SystemMessage(
             content=(
@@ -62,9 +62,9 @@ def suggest_issue_resolution(
     room: str,
     severity: str,
 ) -> dict:
-    """Call GPT-4o to suggest resolution steps for a reported issue."""
+    """Call the AI model to suggest resolution steps for a reported issue."""
 
-    llm = ChatOpenAI(model="gpt-4o", temperature=0.3)
+    llm = chat_model(temperature=0.3)
     messages = [
         SystemMessage(
             content=(

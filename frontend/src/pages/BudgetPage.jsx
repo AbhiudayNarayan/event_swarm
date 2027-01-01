@@ -99,7 +99,7 @@ export default function BudgetPage() {
       <div className="page-header-card">
         <div>
           <h2 className="page-header">💰 Budget Agent</h2>
-          <p className="page-subtitle">Track expenses · Detect overruns · GPT-4o analysis</p>
+          <p className="page-subtitle">Track expenses · Detect overruns · AI analysis</p>
         </div>
       </div>
 
@@ -170,7 +170,7 @@ export default function BudgetPage() {
               </button>
               {analysisResult && (
                 <div className="output-terminal" style={{ marginTop: '1rem' }}>
-                  <p style={{ fontWeight: 700, color: 'var(--cyan)', marginBottom: '8px' }}>GPT-4o Analysis</p>
+                  <p style={{ fontWeight: 700, color: 'var(--cyan)', marginBottom: '8px' }}>AI Analysis</p>
                   <p style={{ whiteSpace: 'pre-wrap', lineHeight: 1.7 }}>{analysisResult.insights}</p>
                   {analysisResult.suggestions?.length > 0 && (
                     <ul style={{ marginTop: '8px', paddingLeft: '18px' }}>

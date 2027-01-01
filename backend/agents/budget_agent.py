@@ -1,8 +1,8 @@
-"""Budget Tracking Agent — GPT-4o-powered expense analysis and categorisation."""
+"""Budget Tracking Agent — AI expense analysis and categorisation."""
 
 import json
 from dotenv import load_dotenv
-from langchain_openai import ChatOpenAI
+from llm import chat_model
 from langchain_core.messages import SystemMessage, HumanMessage
 
 load_dotenv()
@@ -36,7 +36,7 @@ def run_budget_agent(
         "instruction": instruction,
     }
 
-    llm = ChatOpenAI(model="gpt-4o", temperature=0.3)
+    llm = chat_model(temperature=0.3)
     messages = [
         SystemMessage(
             content=(
@@ -64,9 +64,9 @@ def run_budget_agent(
 
 
 def auto_categorise_expense(description: str, amount: float) -> str:
-    """Use GPT-4o to classify an expense into one of the predefined categories."""
+    """Use the AI model to classify an expense into one of the predefined categories."""
 
-    llm = ChatOpenAI(model="gpt-4o", temperature=0)
+    llm = chat_model(temperature=0)
     messages = [
         SystemMessage(
             content=(

@@ -4,7 +4,7 @@ import time
 from typing import Any, Dict
 
 from dotenv import load_dotenv
-from langchain_openai import ChatOpenAI
+from llm import chat_model
 
 
 load_dotenv()
@@ -72,7 +72,7 @@ def run_content_agent(
             },
         )
 
-        llm = ChatOpenAI(model="gpt-4o")
+        llm = chat_model()
 
         system_prompt = (
             "You are an expert social media strategist specializing in tech events and hackathons.\n"

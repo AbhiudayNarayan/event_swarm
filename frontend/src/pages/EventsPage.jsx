@@ -293,7 +293,7 @@ export default function EventsPage() {
                   ) : (
                     <div>
                       <textarea rows="6" placeholder="e.g. We have John Doe (john@example.com) acting as a Judge, and team Alpha consists of..." value={formData.participants_text} onChange={e => setFormData({...formData, participants_text: e.target.value})} style={{ width: '100%', padding: '16px', background: 'var(--bg-input)', border: '1px solid var(--border)', borderRadius: '12px', color: 'white', fontSize: '15px', resize: 'vertical' }} />
-                      <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '8px' }}>GPT-4o will automatically extract names, emails, and roles from your text.</p>
+                      <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '8px' }}>AI will automatically extract names, emails, and roles from your text.</p>
                     </div>
                   )}
                 </div>
@@ -323,7 +323,7 @@ export default function EventsPage() {
                   ) : (
                     <div>
                       <textarea rows="8" placeholder="e.g. Day 1 starts with a Keynote at 9 AM in Hall A by Dr. Smith. Then at 10 AM we have the Python Workshop in Room 101..." value={formData.schedule_text} onChange={e => setFormData({...formData, schedule_text: e.target.value})} style={{ width: '100%', padding: '16px', background: 'var(--bg-input)', border: '1px solid var(--border)', borderRadius: '12px', color: 'white', fontSize: '15px', resize: 'vertical', fontFamily: 'monospace' }} />
-                      <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '8px' }}>GPT-4o will instantly convert your prose into scheduled events with times and rooms.</p>
+                      <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '8px' }}>AI will instantly convert your prose into scheduled events with times and rooms.</p>
                     </div>
                   )}
                 </div>

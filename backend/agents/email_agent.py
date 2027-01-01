@@ -2,7 +2,7 @@ from typing import Any, Dict, List, Optional
 
 import pandas as pd
 from dotenv import load_dotenv
-from langchain_openai import ChatOpenAI
+from llm import chat_model
 from langchain_core.messages import SystemMessage, HumanMessage
 
 
@@ -57,14 +57,6 @@ def replace_placeholders(template: str, name: str, role: str, team_name: str) ->
     """
 
     return template.replace("{name}", name).replace("{role}", role).replace("{team_name}", team_name)
-
-
-def create_llm(model: str = "gpt-4o", temperature: float = 0.7) -> ChatOpenAI:
-    """
-    Create and return the LangChain OpenAI chat model.
-    """
-
-    return ChatOpenAI(model=model, temperature=temperature)
 
 
 # ---------------------------------------------------------
@@ -154,7 +146,7 @@ def run(csv_path: str, email_template: str) -> Dict[str, Any]:
     # 6. Initialize LLM
     # -----------------------------------------------------
 
-    llm = create_llm(model="gpt-4o", temperature=0.7)
+    llm = chat_model(temperature=0.7)
 
     system_prompt = """
 You are an event communications assistant.
@@ -297,7 +289,7 @@ def run_email_agent(
     # 1. Initialize LLM
     # -----------------------------------------------------
 
-    llm = create_llm(model="gpt-4o", temperature=0.2)
+    llm = chat_model(temperature=0.2)
 
     # -----------------------------------------------------
     # 2. Select Target Participants
