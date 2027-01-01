@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { api, errorText } from '../api'
 import { toast } from 'react-hot-toast'
 import { useEventConfig } from '../EventContext'
@@ -212,6 +212,12 @@ export default function SchedulerPage() {
     }
   }
 
+  // The result is below a long list. Without this it looks as if the delay was already saved.
+  const resultRef = useRef(null)
+  useEffect(() => {
+    if (delayResult) resultRef.current?.scrollIntoView({ block: 'center' })
+  }, [delayResult])
+
   // ── Delay handler ────────────────────────────────────────────────────────
   const handleReportDelay = async () => {
     if (delayMinutes <= 0) return toast.error('Enter delay in minutes')
@@ -322,7 +328,7 @@ export default function SchedulerPage() {
               </div>
 
               {delayResult && (
-                <div className="agent-card">
+                <div className="agent-card" ref={resultRef}>
                   <h3>{delayResult.applied ? '✅ Saved' : '⏱ New times, not saved yet'} — {delayResult.delayed_event} (+{delayResult.delay_minutes} min)</h3>
                   {delayResult.changes.map(c => (
                     <div key={c.id} style={{ borderLeft: '3px solid var(--cyan)', paddingLeft: '1rem', margin: '0.75rem 0' }}>

@@ -63,17 +63,17 @@ class RequireToken:
 
 async def accept_websocket(websocket: WebSocket) -> bool:
     """The token is the first message. In the address it would end up in logs."""
-    await websocket.accept()
     try:
-        first = await asyncio.wait_for(websocket.receive_text(), WEBSOCKET_TOKEN_SECONDS)
-    except (TimeoutError, WebSocketDisconnect, KeyError):
-        first = ""
-    if token_is_valid(first.strip()):
-        return True
-    try:
+        await websocket.accept()
+        try:
+            first = await asyncio.wait_for(websocket.receive_text(), WEBSOCKET_TOKEN_SECONDS)
+        except (TimeoutError, KeyError):
+            first = ""
+        if token_is_valid(first.strip()):
+            return True
         await websocket.close(code=4401, reason="Sign in first.")
-    except RuntimeError:
-        # The browser already went away, so there is nothing left to close.
+    except WebSocketDisconnect:
+        # The visitor left the page before the sign-in was finished. That is normal.
         return False
     return False
 

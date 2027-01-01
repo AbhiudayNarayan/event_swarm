@@ -74,6 +74,28 @@ def test_websocket_closes_without_the_token(stranger, monkeypatch, first_message
     assert closed.value.code == 4401
 
 
+@pytest.mark.parametrize("leaves_during", ["accept", "receive_text", "close"])
+def test_leaving_the_page_during_sign_in_is_not_an_error(leaves_during):
+    import asyncio
+
+    class Visitor:
+        async def _step(self, name):
+            if name == leaves_during:
+                raise WebSocketDisconnect(code=1006)
+
+        async def accept(self):
+            await self._step("accept")
+
+        async def receive_text(self):
+            await self._step("receive_text")
+            return "wrong"
+
+        async def close(self, code, reason):
+            await self._step("close")
+
+    assert asyncio.run(security.accept_websocket(Visitor())) is False
+
+
 def test_websocket_receives_activity_with_the_token(client, event, ai):
     ai.reply = '{"understood": "hi", "agents_firing": []}'
     with client.websocket_connect("/ws/swarm") as socket:
