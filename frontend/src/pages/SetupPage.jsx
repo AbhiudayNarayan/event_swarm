@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'react-hot-toast'
 import { useEventConfig } from '../EventContext'
-import { api } from '../api'
+import { api, errorText } from '../api'
 
 export default function SetupPage() {
   const navigate = useNavigate()
@@ -37,6 +37,7 @@ export default function SetupPage() {
       
       const branding = activeEvent.branding || {}
       setEventHashtag(branding.hashtags ? branding.hashtags.join(' ') : '')
+      setSocialPlatform(branding.primary_platform || 'All Three')
       setKeySpeakers(activeEvent.key_speakers || '')
       setEmailTemplate(activeEvent.email_template || '')
       
@@ -53,30 +54,27 @@ export default function SetupPage() {
     setSaving(true)
     try {
       const formData = new FormData()
-      formData.append('event_name', eventName)
-      if (eventDate) formData.append('event_date', eventDate)
-      if (venue) formData.append('venue', venue)
-      if (expectedParticipants) formData.append('expected_footfall', expectedParticipants)
-      if (targetAudience) formData.append('target_audience', targetAudience)
-      if (description) formData.append('description', description)
-      if (keySpeakers) formData.append('key_speakers', keySpeakers)
-      if (emailTemplate) formData.append('email_template', emailTemplate)
-      if (senderName) formData.append('organiser_name', senderName)
-      if (eventHashtag) formData.append('hashtag_list', eventHashtag)
-
-      const res = await api.post('/api/setup/context', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' }
-      })
-      
-      if (res.status === 200) {
-        toast.success(`Event metadata saved ✓`)
-        refresh() // Pull updated data
-      } else {
-        toast.error('Failed to save metadata')
+      // Send every field, also the empty ones, so that clearing a field is saved too.
+      const fields = {
+        event_id: eventId,
+        event_name: eventName,
+        event_date: eventDate,
+        venue,
+        expected_footfall: expectedParticipants,
+        target_audience: targetAudience,
+        description,
+        key_speakers: keySpeakers,
+        email_template: emailTemplate,
+        organiser_name: senderName,
+        hashtags: eventHashtag,
+        social_platform: socialPlatform,
       }
+      Object.entries(fields).forEach(([name, value]) => formData.append(name, value))
+      await api.post('/api/setup/context', formData)
+      toast.success('Event settings saved')
+      refresh()
     } catch (err) {
-      toast.error('Save failed — is the backend running?')
-      console.error(err)
+      toast.error(errorText(err, 'The settings were not saved.'))
     } finally {
       setSaving(false)
     }
@@ -91,7 +89,7 @@ export default function SetupPage() {
         refresh()
         navigate('/events')
       } catch (err) {
-        toast.error('Failed to delete event')
+        toast.error(errorText(err, 'The event was not deleted.'))
       }
     }
   }

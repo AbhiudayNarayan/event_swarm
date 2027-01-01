@@ -16,7 +16,6 @@ def plan(**parts):
     return json.dumps({"understood": "ok", "agents_firing": [], "needs_approval": False, **parts})
 
 
-@pytest.mark.xfail(strict=True, reason="B03")
 def test_b03_saving_settings_keeps_budget_expenses_and_history(client, event, database):
     response = client.post(
         "/api/setup/context", data={"event_name": "Demo Fest", "event_id": "demo_fest", "venue": "New Hall"}
@@ -91,21 +90,18 @@ def test_b15_reported_delay_changes_the_schedule(client, event, sessions, ai):
     assert sessions()["E001"]["end_time"] == "10:30"
 
 
-@pytest.mark.xfail(strict=True, reason="B22")
 def test_b22_settings_page_gets_every_field_back(client, event):
     active = client.get("/api/events/active").json()
     for field in ("description", "target_audience", "email_template", "key_speakers"):
         assert active[field] == event[field]
 
 
-@pytest.mark.xfail(strict=True, reason="B22")
 def test_b22_chat_knows_the_event_dates(client, event, ai):
     ai.reply = plan()
     client.post("/api/swarm/chat", json={"message": "hello"})
     assert "TBD to TBD" not in ai.calls[0][0][1]
 
 
-@pytest.mark.xfail(strict=True, reason="B23")
 def test_b23_long_schedule_is_read_to_the_end(client, database, ai):
     lines = [f"Session number {n:03d} in Room {n % 9} on day 1 at a time to be decided" for n in range(120)]
 

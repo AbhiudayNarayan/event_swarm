@@ -1,6 +1,7 @@
 from pathlib import Path
 import json
 import uuid
+from functools import partial
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
@@ -16,6 +17,7 @@ from fastapi import (
     WebSocketDisconnect,
 )
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 import smtplib
 from email.mime.text import MIMEText
@@ -26,8 +28,9 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+import intake
 import security
-from llm import chat_model
+from llm import AIError, chat_model
 from db import get_db, serialize_doc, fresh_outputs
 
 from agents.content_agent import run_content_agent
@@ -97,6 +100,11 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.exception_handler(AIError)
+async def ai_unavailable(request: Request, error: AIError):
+    return JSONResponse(status_code=503, content={"detail": str(error)})
 
 
 @app.websocket("/ws/swarm")
@@ -469,8 +477,6 @@ async def email_endpoint(
 
         return run(people, template)
     except Exception as e:
-        from fastapi.responses import JSONResponse
-
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 
@@ -558,8 +564,6 @@ async def schedule_parse_endpoint(payload: ScheduleParseRequest):
             "has_room_conflicts": len(room_conflicts) > 0,
         }
     except Exception as e:
-        from fastapi.responses import JSONResponse
-
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 
@@ -577,8 +581,6 @@ async def schedule_delay_endpoint(payload: ScheduleDelayRequest):
 
         delayed_event = next((e for e in all_events if e.get("id") == delayed_id), None)
         if not delayed_event:
-            from fastapi.responses import JSONResponse
-
             return JSONResponse(status_code=400, content={"error": "Event not found"})
 
         # Compute new end time
@@ -684,8 +686,6 @@ async def schedule_delay_endpoint(payload: ScheduleDelayRequest):
             "notification_message": notification_message,
         }
     except Exception as e:
-        from fastapi.responses import JSONResponse
-
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 
@@ -752,8 +752,6 @@ async def email_send_endpoint(payload: EmailSendRequest):
         gmail_password = os.getenv("GMAIL_APP_PASSWORD")
 
         if not gmail_user or not gmail_password:
-            from fastapi.responses import JSONResponse
-
             return JSONResponse(
                 status_code=500, content={"error": "Gmail credentials not configured in .env"}
             )
@@ -781,8 +779,6 @@ async def email_send_endpoint(payload: EmailSendRequest):
             "message": f"Successfully sent {count} emails via Gmail",
         }
     except Exception as e:
-        from fastapi.responses import JSONResponse
-
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 
@@ -843,8 +839,6 @@ async def tracker_load_endpoint(payload: TrackerLoadRequest):
             "ended_count": ended_count,
         }
     except Exception as e:
-        from fastapi.responses import JSONResponse
-
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 
@@ -889,8 +883,6 @@ What adjustments should be made for the next event?
             "status": "processed",
         }
     except Exception as e:
-        from fastapi.responses import JSONResponse
-
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 
@@ -936,8 +928,6 @@ async def parse_schedule_endpoint(
         elif plain_text.strip():
             raw_content = plain_text.strip()
         else:
-            from fastapi.responses import JSONResponse
-
             return JSONResponse(status_code=400, content={"error": "Provide a file or plain_text"})
 
         system = (
@@ -965,8 +955,6 @@ async def parse_schedule_endpoint(
     except HTTPException:
         raise
     except Exception as e:
-        from fastapi.responses import JSONResponse
-
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 
@@ -983,8 +971,6 @@ async def parse_participants_endpoint(
         elif plain_text.strip():
             raw_content = plain_text.strip()
         else:
-            from fastapi.responses import JSONResponse
-
             return JSONResponse(status_code=400, content={"error": "Provide a file or plain_text"})
 
         system = (
@@ -1009,8 +995,6 @@ async def parse_participants_endpoint(
     except HTTPException:
         raise
     except Exception as e:
-        from fastapi.responses import JSONResponse
-
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 
@@ -1027,8 +1011,6 @@ async def parse_sponsors_endpoint(
         elif plain_text.strip():
             raw_content = plain_text.strip()
         else:
-            from fastapi.responses import JSONResponse
-
             return JSONResponse(status_code=400, content={"error": "Provide a file or plain_text"})
 
         system = (
@@ -1052,8 +1034,6 @@ async def parse_sponsors_endpoint(
     except HTTPException:
         raise
     except Exception as e:
-        from fastapi.responses import JSONResponse
-
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 
@@ -1177,8 +1157,6 @@ async def get_sample_schedule():
         data = json.loads((SAMPLE_DATA_DIR / "sample_schedule.json").read_text(encoding="utf-8"))
         return {"events": data}
     except Exception as e:
-        from fastapi.responses import JSONResponse
-
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 
@@ -1189,8 +1167,6 @@ async def get_sample_participants():
         text = (SAMPLE_DATA_DIR / "sample_participants.csv").read_text(encoding="utf-8")
         return {"csv_text": text}
     except Exception as e:
-        from fastapi.responses import JSONResponse
-
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 
@@ -1201,8 +1177,6 @@ async def get_sample_sponsors():
         text = (SAMPLE_DATA_DIR / "sample_sponsors.csv").read_text(encoding="utf-8")
         return {"csv_text": text}
     except Exception as e:
-        from fastapi.responses import JSONResponse
-
         return JSONResponse(status_code=500, content={"error": str(e)})
 
 
@@ -1226,19 +1200,6 @@ async def _db_get_active_event() -> Optional[Dict]:
     db = get_db()
     doc = await db.events.find_one({"is_active": True})
     return serialize_doc(doc) if doc else None
-
-
-async def _db_save_event(event_id: str, data: Dict, make_active: bool = False) -> None:
-    """Upsert an event document into MongoDB."""
-    db = get_db()
-    data["event_id"] = event_id
-    if make_active:
-        # Deactivate all others first
-        await db.events.update_many({}, {"$set": {"is_active": False}})
-        data["is_active"] = True
-    if "outputs" not in data:
-        data["outputs"] = fresh_outputs()
-    await db.events.replace_one({"event_id": event_id}, data, upsert=True)
 
 
 async def _db_load_event(event_id: str) -> Optional[Dict]:
@@ -1553,6 +1514,10 @@ async def get_active_event():
         "branding": ev.get("branding", {}),
         "schedule": ev.get("schedule", []),
         "participants": ev.get("participants", []),
+        "description": ev.get("description", ""),
+        "target_audience": ev.get("target_audience", ""),
+        "email_template": ev.get("email_template", ""),
+        "key_speakers": ev.get("key_speakers", ""),
     }
 
 
@@ -1601,316 +1566,210 @@ async def delete_event(event_id: str):
 # ════════════════════════════════════════════════════════════════
 
 
-class SetupContextRequest(BaseModel):
-    event_name: str
-    event_date: str = ""
-    venue: str = ""
-    target_audience: str = ""
-    description: str = ""
-    key_speakers: str = ""
-    email_template: str = ""
-    schedule_json: str = ""
-    participants_csv: str = ""
+# Form field -> where it is saved. Only fields the form sends are changed.
+SETUP_TEXT_FIELDS = {
+    "event_name": "event_name",
+    "tagline": "tagline",
+    "theme": "theme",
+    "venue": "venue",
+    "city": "city",
+    "wifi_password": "wifi_password",
+    "target_audience": "target_audience",
+    "description": "description",
+    "key_speakers": "key_speakers",
+    "email_template": "email_template",
+    "organiser_name": "organiser.name",
+    "organiser_email": "organiser.email",
+    "organiser_phone": "organiser.emergency_phone",
+    "instagram": "branding.instagram",
+    "twitter": "branding.twitter",
+    "social_platform": "branding.primary_platform",
+}
+
+DEFAULT_CONTENT_PLAN = {
+    "countdown_posts_start": 7,
+    "day_of_templates": {
+        "morning_brief": "Good morning! Day {day} of {event_name} starts NOW...",
+        "event_starting": "{event_name} starting in 10 mins in {room}!",
+        "delay_announcement": "Heads up! {event_name} is running {minutes} mins late...",
+        "cancellation": "Update: {event_name} in {room} has been cancelled.",
+        "emergency": "URGENT: {message} — follow volunteer instructions.",
+    },
+    "posting_times": {
+        "twitter": ["08:00", "12:00", "18:00"],
+        "linkedin": ["09:00", "17:00"],
+        "instagram": ["10:00", "20:00"],
+    },
+    "sponsor_spotlight_schedule": [],
+    "speaker_spotlight_schedule": [],
+}
 
 
-def _gpt_parse(system_prompt: str, user_text: str) -> Any:
-    """Helper: call the AI model to parse text into structured data. Returns parsed Python obj."""
-    from dotenv import load_dotenv
-
-    load_dotenv()
-    from langchain_core.messages import SystemMessage, HumanMessage
-
-    llm = chat_model(temperature=0)
-    resp = llm.invoke([SystemMessage(content=system_prompt), HumanMessage(content=user_text[:4000])])
-    text = resp.content.strip()
-    if text.startswith("```"):
-        parts = text.split("```")
-        text = parts[1] if len(parts) > 1 else text
-        if text.startswith("json"):
-            text = text[4:]
-    return json.loads(text.strip())
-
-
-def _parse_schedule(raw: str) -> List[Dict]:
-    """Direct JSON parse, the AI model fallback."""
-    raw = raw.strip()
-    if raw.startswith("```"):
-        parts = raw.split("```")
-        raw = parts[1] if len(parts) > 1 else raw
-        if raw.startswith("json"):
-            raw = raw[4:]
-        raw = raw.strip()
-    try:
-        parsed = json.loads(raw)
-        if isinstance(parsed, list):
-            valid = [x for x in parsed if isinstance(x, dict)]
-            if valid:
-                return valid
-    except Exception:
-        pass
-    # GPT fallback
-    try:
-        parsed_gpt = _gpt_parse(
-            "Convert this schedule data to a JSON array of events. Each event must have: "
-            "id (e001…), name, type (keynote/workshop/hackathon/panel/ceremony/networking/cultural), "
-            "day (int), date, start_time (HH:MM), end_time (HH:MM), room, track, speaker_id, "
-            "description, capacity (int), registered (int), status (upcoming), "
-            "equipment (list), conflict (bool). Return ONLY the raw JSON array. DO NOT output strings.",
-            raw,
-        )
-        if isinstance(parsed_gpt, list):
-            return [x for x in parsed_gpt if isinstance(x, dict)]
-        return []
-    except Exception:
-        return []
+def _new_event(event_id: str) -> Dict[str, Any]:
+    return {
+        "event_id": event_id,
+        "event_name": "",
+        "tagline": "",
+        "theme": "",
+        "dates": {"start": "", "end": "", "total_days": 1},
+        "venue": "",
+        "city": "",
+        "expected_footfall": 0,
+        "organiser": {"name": "", "email": "", "emergency_phone": ""},
+        "branding": {"hashtags": [], "instagram": "", "twitter": "", "primary_platform": ""},
+        "wifi_password": "",
+        "target_audience": "",
+        "description": "",
+        "key_speakers": "",
+        "email_template": "",
+        "schedule": [],
+        "participants": [],
+        "rooms": [],
+        "resources": [],
+        "sponsors": [],
+        "content_plan": DEFAULT_CONTENT_PLAN,
+        "outputs": fresh_outputs(),
+        "is_active": False,
+    }
 
 
-def _parse_participants(csv_text: str) -> List[Dict]:
-    """CSV DictReader first, the AI model fallback."""
-    import io
-    import csv as csvlib
+async def _form_text(form, *names: str) -> str:
+    """The first of these fields that has content, as text. Files are read with a size limit."""
+    for name in names:
+        value = form.get(name)
+        if value is None:
+            continue
+        text = value if isinstance(value, str) else decode_text(await read_limited(value))
+        if text.strip():
+            return text.strip()
+    return ""
 
-    participants: List[Dict] = []
-    try:
-        reader = csvlib.DictReader(io.StringIO(csv_text))
-        for row in reader:
-            norm = {k.strip().lower(): (v or "").strip() for k, v in row.items()}
-            name = norm.get("name", "")
-            email = norm.get("email", "")
-            role = norm.get("role", "participant")
-            team = norm.get("team_name", norm.get("team", ""))
-            college = norm.get("college", norm.get("institution", ""))
-            phone = norm.get("phone", "")
-            track = norm.get("track", "")
-            dietary = norm.get("dietary", norm.get("dietary_requirement", ""))
-            payment = norm.get("payment_status", norm.get("payment", ""))
-            if name or email:
-                p: Dict[str, Any] = {
-                    "id": f"p{len(participants) + 1:03d}",
-                    "name": name,
-                    "email": email,
-                    "phone": phone,
-                    "role": role,
-                    "college": college,
-                    "team_name": team,
-                    "track": track,
-                    "dietary": dietary,
-                    "payment_status": payment,
-                    "registered_events": [],
-                }
-                # Role-specific extra fields
-                if role == "speaker":
-                    p["bio"] = norm.get("bio", "")
-                    p["talk_title"] = norm.get("talk_title", "")
-                    p["av_requirements"] = norm.get("av_requirements", "")
-                elif role == "judge":
-                    p["panel"] = norm.get("panel", "")
-                    p["judging_criteria"] = norm.get("judging_criteria", "")
-                elif role == "mentor":
-                    p["expertise"] = norm.get("expertise", "")
-                    p["assigned_teams"] = []
-                elif role == "volunteer":
-                    p["duty_assignment"] = norm.get("duty_assignment", "")
-                    p["shift_timing"] = norm.get("shift_timing", "")
-                participants.append(p)
-    except Exception:
-        pass
-    if not participants and csv_text.strip():
-        try:
-            participants = _gpt_parse(
-                "Convert this data to a JSON array of participants. Each: id (p001…), name, email, "
-                "phone, role (participant/mentor/judge/speaker/volunteer), college, team_name, track, "
-                "dietary, payment_status, registered_events (empty list). Return ONLY the raw JSON array.",
-                csv_text,
-            )
-        except Exception:
-            participants = []
-    return participants
+
+def _setup_changes(form, existing: Dict[str, Any]) -> Dict[str, Any]:
+    changes: Dict[str, Any] = {
+        path: str(form[field]).strip() for field, path in SETUP_TEXT_FIELDS.items() if field in form
+    }
+    if "hashtags" in form:
+        tags = str(form["hashtags"]).replace(",", " ").split()
+        changes["branding.hashtags"] = [tag.strip() for tag in tags]
+    if "expected_footfall" in form:
+        given = str(form["expected_footfall"]).strip() or "0"
+        if not given.isdecimal():
+            raise HTTPException(422, "Expected participants must be a whole number.")
+        changes["expected_footfall"] = int(given)
+    if "event_date" in form:
+        dates = existing.get("dates", {})
+        changes["dates.start"] = str(form["event_date"]).strip()
+        if dates.get("end", "") in ("", dates.get("start", "")):
+            changes["dates.end"] = changes["dates.start"]
+    return changes
+
+
+async def _free_event_id(db, name: str) -> str:
+    base = candidate = _event_id_from_name(name)
+    number = 1
+    while await db.events.count_documents({"event_id": candidate}, limit=1):
+        number += 1
+        candidate = f"{base}_{number}"
+    return candidate
 
 
 @app.post("/api/setup/context", dependencies=[Depends(security.ai_limit)])
-async def save_setup_context(
-    event_name: str = Form(""),
-    event_date: str = Form(""),
-    venue: str = Form(""),
-    city: str = Form(""),
-    target_audience: str = Form(""),
-    description: str = Form(""),
-    key_speakers: str = Form(""),
-    email_template: str = Form(""),
-    tagline: str = Form(""),
-    theme: str = Form(""),
-    expected_footfall: str = Form(""),
-    organiser_name: str = Form(""),
-    organiser_email: str = Form(""),
-    organiser_phone: str = Form(""),
-    hashtags: str = Form(""),
-    instagram: str = Form(""),
-    twitter: str = Form(""),
-    wifi_password: str = Form(""),
-    # schedule — three intake paths
-    schedule_file: Optional[UploadFile] = File(None),
-    schedule_json: str = Form(""),
-    schedule_natural: str = Form(""),
-    # participants — three intake paths
-    participants_file: Optional[UploadFile] = File(None),
-    participants_csv: str = Form(""),
-    participants_natural: str = Form(""),
-    # rooms + sponsors (plain text or JSON)
-    rooms_natural: str = Form(""),
-    rooms_json: str = Form(""),
-    sponsors_natural: str = Form(""),
-    sponsors_json: str = Form(""),
-):
-    """Create or update a full event. Saves to disk + activates as the current event."""
+async def save_setup_context(request: Request):
+    """Create an event, or change only the fields that were sent for the event in `event_id`."""
+    form = await request.form()
+    db = get_db()
+    event_id = str(form.get("event_id", "")).strip()
+    name = str(form.get("event_name", "")).strip()
+    if "event_name" in form and not name or not event_id and not name:
+        raise HTTPException(422, "The event needs a name.")
 
-    # ── Core metadata ────────────────────────────────────────────────────────
-    event_id = _event_id_from_name(event_name) if event_name.strip() else "event"
-
-    # Load existing data if updating
-    existing = (await _db_load_event(event_id)) or {}
-
-    # Date range
-    total_days_val = existing.get("dates", {}).get("total_days", 1)
-
-    hashtag_list = [h.strip() for h in hashtags.replace(",", " ").split() if h.strip()]
-
-    core: Dict[str, Any] = {
-        "event_id": event_id,
-        "event_name": event_name or existing.get("event_name", ""),
-        "tagline": tagline or existing.get("tagline", ""),
-        "theme": theme or existing.get("theme", ""),
-        "dates": {
-            "start": event_date or existing.get("dates", {}).get("start", ""),
-            "end": existing.get("dates", {}).get("end", event_date),
-            "total_days": total_days_val,
-        },
-        "venue": venue or existing.get("venue", ""),
-        "city": city or existing.get("city", ""),
-        "expected_footfall": int(expected_footfall)
-        if expected_footfall.strip().isdigit()
-        else existing.get("expected_footfall", 0),
-        "organiser": {
-            "name": organiser_name or existing.get("organiser", {}).get("name", ""),
-            "email": organiser_email or existing.get("organiser", {}).get("email", ""),
-            "emergency_phone": organiser_phone or existing.get("organiser", {}).get("emergency_phone", ""),
-        },
-        "branding": {
-            "hashtags": hashtag_list or existing.get("branding", {}).get("hashtags", []),
-            "instagram": instagram or existing.get("branding", {}).get("instagram", ""),
-            "twitter": twitter or existing.get("branding", {}).get("twitter", ""),
-        },
-        "wifi_password": wifi_password or existing.get("wifi_password", ""),
-        "target_audience": target_audience or existing.get("target_audience", ""),
-        "description": description or existing.get("description", ""),
-        "key_speakers": key_speakers or existing.get("key_speakers", ""),
-        "email_template": email_template or existing.get("email_template", ""),
-    }
-
-    # ── Schedule ─────────────────────────────────────────────────────────────
-    events: List[Dict] = existing.get("schedule", [])
-    raw_sched = schedule_json.strip() or schedule_natural.strip()
-    if schedule_file and schedule_file.filename:
-        raw_sched = decode_text(await read_limited(schedule_file))
-
-    if raw_sched:
-        parsed = _parse_schedule(raw_sched)
-        if parsed:
-            events = parsed
-
-    # ── Participants ──────────────────────────────────────────────────────────
-    participants: List[Dict] = existing.get("participants", [])
-    csv_text = participants_csv
-    if participants_file and participants_file.filename:
-        csv_text = decode_text(await read_limited(participants_file))
-    if not csv_text.strip() and participants_natural.strip():
-        csv_text = participants_natural  # natural language → the AI model parse
-    if csv_text.strip():
-        parsed_p = _parse_participants(csv_text)
-        if parsed_p:
-            participants = parsed_p
-
-    # ── Rooms ─────────────────────────────────────────────────────────────────
-    rooms: List[Dict] = existing.get("rooms", [])
-    raw_rooms = rooms_json.strip() or rooms_natural.strip()
-    if raw_rooms:
-        try:
-            rooms = _gpt_parse(
-                "Convert this to a JSON array of rooms. Each: room_id (hall_a, room_101…), "
-                "name, capacity (int), equipment (list of strings), floor, accessible (bool). "
-                "Return ONLY the raw JSON array.",
-                raw_rooms,
+    if event_id:
+        existing = await _db_load_event(event_id)
+        if not existing:
+            raise HTTPException(404, "This event no longer exists.")
+    else:
+        existing = {}
+        taken = await _db_load_event(_event_id_from_name(name))
+        if taken and form.get("allow_duplicate_name") != "true":
+            raise HTTPException(
+                409,
+                {
+                    "code": "event_exists",
+                    "event_id": taken["event_id"],
+                    "message": f"An event called “{taken.get('event_name')}” already exists. Nothing was changed.",
+                },
             )
-        except Exception:
-            rooms = existing.get("rooms", [])
 
-    # ── Sponsors ──────────────────────────────────────────────────────────────
-    sponsors: List[Dict] = existing.get("sponsors", [])
-    raw_sponsors = sponsors_json.strip() or sponsors_natural.strip()
-    if raw_sponsors:
+    changes = _setup_changes(form, existing)
+    warnings: List[str] = []
+
+    async def read(label: str, field: str, reader, *names: str):
+        """If a part cannot be read, the saved data stays as it is and the user is told."""
+        text = await _form_text(form, *names)
+        if not text:
+            return
         try:
-            sponsors = _gpt_parse(
-                "Convert this to a JSON array of sponsors. Each: id (sp001…), company, tier "
-                "(title/gold/silver/bronze/community), industry, contact_name, contact_email, "
-                "contact_phone, amount (int), payment_received (bool), benefits (list), "
-                "outreach_status (contacted/followup_sent/confirmed/declined). "
-                "Return ONLY the raw JSON array.",
-                raw_sponsors,
-            )
-        except Exception:
-            sponsors = existing.get("sponsors", [])
+            items, notes = await reader(text)
+        except AIError as error:
+            warnings.append(f"The {label} was not changed. {error}")
+            return
+        warnings.extend(notes)
+        if items:
+            changes[field] = items
+        else:
+            warnings.append(f"The {label} was not changed, because nothing in it could be read.")
 
-    # ── Content plan defaults ─────────────────────────────────────────────────
-    content_plan: Dict = existing.get(
-        "content_plan",
-        {
-            "countdown_posts_start": 7,
-            "day_of_templates": {
-                "morning_brief": "Good morning! Day {day} of {event_name} starts NOW...",
-                "event_starting": "{event_name} starting in 10 mins in {room}!",
-                "delay_announcement": "Heads up! {event_name} is running {minutes} mins late...",
-                "cancellation": "Update: {event_name} in {room} has been cancelled.",
-                "emergency": "URGENT: {message} — follow volunteer instructions.",
-            },
-            "posting_times": {
-                "twitter": ["08:00", "12:00", "18:00"],
-                "linkedin": ["09:00", "17:00"],
-                "instagram": ["10:00", "20:00"],
-            },
-            "sponsor_spotlight_schedule": [],
-            "speaker_spotlight_schedule": [],
-        },
+    await read(
+        "schedule", "schedule", intake.read_schedule, "schedule_file", "schedule_json", "schedule_natural"
     )
+    await read(
+        "participant list",
+        "participants",
+        intake.read_people,
+        "participants_file",
+        "participants_csv",
+        "participants_natural",
+    )
+    await read(
+        "room list", "rooms", partial(intake.read_list, intake.ROOM_PROMPT), "rooms_json", "rooms_natural"
+    )
+    await read(
+        "sponsor list",
+        "sponsors",
+        partial(intake.read_list, intake.SPONSOR_PROMPT),
+        "sponsors_json",
+        "sponsors_natural",
+    )
+    if "participants" in changes:
+        changes["participants"] = intake.keep_known_details(
+            changes["participants"], existing.get("participants", [])
+        )
 
-    # ── Assemble + persist ────────────────────────────────────────────────────
-    full_event: Dict[str, Any] = {
-        **core,
-        "schedule": events,
-        "participants": participants,
-        "rooms": rooms,
-        "resources": existing.get("resources", []),
-        "sponsors": sponsors,
-        "content_plan": content_plan,
-    }
+    if not event_id:
+        event_id = await _free_event_id(db, name)
+        await db.events.insert_one(_new_event(event_id))
+        await db.events.update_many({"event_id": {"$ne": event_id}}, {"$set": {"is_active": False}})
+        changes["is_active"] = True
+    await db.events.update_one({"event_id": event_id}, {"$set": changes})
 
-    await _db_save_event(event_id, full_event, make_active=True)
-    fresh = await _db_get_active_event()
-    app.state.active_event = fresh or full_event
-    app.state.active_event_id = event_id
-
+    app.state.active_event = await _db_get_active_event() or {}
+    app.state.active_event_id = app.state.active_event.get("event_id")
+    saved = await _db_load_event(event_id) or {}
     role_counts: Dict[str, int] = {}
-    for p in participants:
+    for p in saved.get("participants", []):
         r = p.get("role", "participant")
         role_counts[r] = role_counts.get(r, 0) + 1
 
     return {
-        "status": "ok",
+        "status": "partial" if warnings else "ok",
+        "warnings": warnings,
         "event_id": event_id,
-        "event_name": event_name,
-        "events_loaded": len(events),
-        "participants_loaded": len(participants),
-        "rooms_loaded": len(rooms),
-        "sponsors_loaded": len(sponsors),
+        "event_name": saved.get("event_name", ""),
+        "events_loaded": len(saved.get("schedule", [])),
+        "participants_loaded": len(saved.get("participants", [])),
+        "rooms_loaded": len(saved.get("rooms", [])),
+        "sponsors_loaded": len(saved.get("sponsors", [])),
         "role_summary": role_counts,
     }
 
@@ -2024,15 +1883,16 @@ async def _swarm_chat_inner(payload: ChatRequest):
     }
 
     event_name_str = ev.get("event_name", "your event")
-    start_date = ev.get("start_date", "TBD")
-    end_date = ev.get("end_date", start_date)
+    dates = ev.get("dates", {})
+    start_date = dates.get("start") or "TBD"
+    end_date = dates.get("end") or start_date
     venue = ev.get("venue", "TBD")
 
     # ── Orchestrator Proactive Intelligence: Build Full Context ──────────────
     full_context = {
         "event_summary": {
             "name": event_name_str,
-            "dates": f"{start_date} to {end_date}",
+            "dates": start_date if end_date == start_date else f"{start_date} to {end_date}",
             "venue": venue,
             "total_events": len(schedule),
             "total_participants": len(pax),
