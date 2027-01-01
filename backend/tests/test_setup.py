@@ -144,3 +144,13 @@ def test_broken_rows_in_a_people_file_are_named(client):
     body = save(client, event_name="Rows", participants_csv=csv).json()
     assert body["participants_loaded"] == 2
     assert body["warnings"] == ["These rows could not be read: 3."]
+
+
+def test_people_are_saved_to_the_event_they_belong_to(client, event, database):
+    """Someone else activates another event while this page is still open on Demo Fest."""
+    save(client, event_name="Other Event", participants_csv="name,email\nOther,other@example.com\n")
+    people = [{"name": "Edited", "email": "edited@example.com"}]
+    client.post("/api/participants/save", json={"event_id": "demo_fest", "participants": people})
+    saved = {e["event_id"]: [p["name"] for p in e["participants"]] for e in database.events.find({})}
+    assert saved == {"demo_fest": ["Edited"], "other_event": ["Other"]}
+    assert client.post("/api/participants/save", json={"participants": people}).status_code == 422

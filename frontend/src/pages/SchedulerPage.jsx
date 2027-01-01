@@ -212,17 +212,6 @@ export default function SchedulerPage() {
     }
   }
 
-  // Fix 4 — mount: restore changes history if context empty
-  useEffect(() => {
-    if (schedulerState.changes.length === 0) {
-      api.get('/api/outputs/schedule-changes').then(res => {
-        if (res.data?.changes?.length > 0) {
-          setSchedulerState(prev => ({ ...prev, changes: res.data.changes }))
-        }
-      }).catch(() => {})
-    }
-  }, [])
-
   // ── Delay handler ────────────────────────────────────────────────────────
   const handleReportDelay = async () => {
     if (delayMinutes <= 0) return toast.error('Enter delay in minutes')
@@ -406,9 +395,9 @@ function ScheduleHistoryPanel({ schedulerState, setSchedulerState }) {
         const changes = r.data.changes || []
         setSchedulerState(prev => ({ ...prev, changes }))
       })
-      .catch(() => {})
+      .catch(err => toast.error(errorText(err, 'The history could not be loaded.')))
       .finally(() => setLoading(false))
-  }, [])
+  }, [setSchedulerState])
 
   const changes = schedulerState.changes
 

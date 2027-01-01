@@ -142,13 +142,20 @@ async def content_endpoint(payload: ContentRequest):
     )
 
 
+class ParticipantsIn(BaseModel):
+    event_id: str
+    participants: List[Dict[str, Any]]
+
+
 @app.post("/api/participants/save")
-async def save_participants(request: Request):
-    body = await request.json()
-    participants = body.get("participants", [])
-    db = get_db()
-    await db.events.update_one({"is_active": True}, {"$set": {"participants": participants}})
-    return {"success": True, "count": len(participants)}
+async def save_participants(payload: ParticipantsIn):
+    """The page names the event, so a list can never land on another one that became active meanwhile."""
+    result = await get_db().events.update_one(
+        {"event_id": payload.event_id}, {"$set": {"participants": payload.participants}}
+    )
+    if not result.matched_count:
+        raise HTTPException(404, "This event no longer exists. Nothing was saved.")
+    return {"success": True, "count": len(payload.participants)}
 
 
 # ════════════════════════════════════════════════════════════════

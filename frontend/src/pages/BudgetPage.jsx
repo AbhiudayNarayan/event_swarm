@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react'
-import { api } from '../api'
+import { api, errorText } from '../api'
 import { toast } from 'react-hot-toast'
 import { useEventConfig } from '../EventContext'
 
@@ -8,7 +8,7 @@ const tabActiveStyle = { padding: '0.6rem 1.5rem', borderRadius: '8px', border: 
 const tabInactive    = { padding: '0.6rem 1.5rem', borderRadius: '8px', border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--text-secondary)', cursor: 'pointer', fontWeight: 600 }
 
 export default function BudgetPage() {
-  const { budgetState, setBudgetState, eventName } = useEventConfig()
+  const { budgetState, setBudgetState } = useEventConfig()
   const { activeTab, overview, expenses, analyses } = budgetState
   const setActiveTab = t => setBudgetState(p => ({ ...p, activeTab: t }))
 
@@ -42,7 +42,7 @@ export default function BudgetPage() {
       toast.success('Budget saved')
       const r = await api.get('/api/budget')
       setBudgetState(p => ({ ...p, overview: { total: r.data.total, allocations: r.data.allocations, summary: r.data.summary }, expenses: r.data.expenses || [] }))
-    } catch { toast.error('Failed to save budget') }
+    } catch (err) { toast.error(errorText(err, 'Failed to save budget')) }
   }
 
   const handleAddExpense = async () => {
@@ -57,7 +57,7 @@ export default function BudgetPage() {
       setExpenseForm({ name: '', amount: '', vendor: '', date: '', category: '', notes: '' })
       const r = await api.get('/api/budget')
       setBudgetState(p => ({ ...p, overview: { total: r.data.total, allocations: r.data.allocations, summary: r.data.summary }, expenses: r.data.expenses || [] }))
-    } catch { toast.error('Failed to add expense') }
+    } catch (err) { toast.error(errorText(err, 'Failed to add expense')) }
   }
 
   const handleDelete = async (id) => {
@@ -67,7 +67,7 @@ export default function BudgetPage() {
       toast.success('Deleted')
       const r = await api.get('/api/budget')
       setBudgetState(p => ({ ...p, overview: { total: r.data.total, allocations: r.data.allocations, summary: r.data.summary }, expenses: r.data.expenses || [] }))
-    } catch { toast.error('Failed') }
+    } catch (err) { toast.error(errorText(err, 'Failed')) }
   }
 
   const handleAnalyse = async () => {
@@ -77,7 +77,7 @@ export default function BudgetPage() {
       setAnalysisResult(r.data)
       setBudgetState(p => ({ ...p, analyses: [...p.analyses, r.data] }))
       toast.success('Analysis complete')
-    } catch { toast.error('Analysis failed') }
+    } catch (err) { toast.error(errorText(err, 'Analysis failed')) }
     finally { setAnalysisLoading(false) }
   }
 
@@ -89,7 +89,7 @@ export default function BudgetPage() {
       const a = document.createElement('a')
       a.href = url; a.download = 'budget_expenses.csv'; a.click()
       toast.success(`Exported ${r.data.count} expenses`)
-    } catch { toast.error('Export failed') }
+    } catch (err) { toast.error(errorText(err, 'Export failed')) }
   }
 
   const filteredExpenses = filterCat === 'All' ? expenses : expenses.filter(e => e.category === filterCat)

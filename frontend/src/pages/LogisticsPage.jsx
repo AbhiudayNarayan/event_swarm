@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react'
-import { api } from '../api'
+import { api, errorText } from '../api'
 import { toast } from 'react-hot-toast'
 import { useEventConfig } from '../EventContext'
 
@@ -12,7 +12,7 @@ const tabInactive    = { padding: '0.6rem 1.5rem', borderRadius: '8px', border: 
 const DEFAULT_CHECKLIST = ['Projector', 'Microphone', 'Seating', 'WiFi Router', 'Lighting']
 
 export default function LogisticsPage() {
-  const { logisticsState, setLogisticsState, eventName } = useEventConfig()
+  const { logisticsState, setLogisticsState } = useEventConfig()
   const { activeTab, items, issues } = logisticsState
   const setActiveTab = t => setLogisticsState(p => ({ ...p, activeTab: t }))
 
@@ -28,15 +28,15 @@ export default function LogisticsPage() {
     const load = async () => {
       try {
         await api.post('/api/logistics/seed')
-      } catch {}
-      try {
         const r = await api.get('/api/logistics')
         setLogisticsState(p => ({ ...p, items: r.data.items || [], issues: r.data.issues || [] }))
         setRooms(r.data.rooms || [])
-      } catch {}
+      } catch (err) {
+        toast.error(errorText(err, 'The logistics list could not be loaded.'))
+      }
     }
     load()
-  }, [])
+  }, [setLogisticsState])
 
   const cycleStatus = async (item) => {
     const idx = STATUS_CYCLE.indexOf(item.status)
@@ -48,7 +48,7 @@ export default function LogisticsPage() {
         items: p.items.map(i => i._id === item._id ? { ...i, status: next } : i)
       }))
       toast.success(`${item.name} → ${next}`)
-    } catch { toast.error('Update failed') }
+    } catch (err) { toast.error(errorText(err, 'Update failed')) }
   }
 
   const handleReportIssue = async () => {
@@ -59,7 +59,7 @@ export default function LogisticsPage() {
       setLogisticsState(p => ({ ...p, issues: [...p.issues, r.data.issue] }))
       setIssueForm({ description: '', severity: 'Medium', room: '', assigned_to: '' })
       toast.success('Issue reported with AI suggestions')
-    } catch { toast.error('Failed') }
+    } catch (err) { toast.error(errorText(err, 'Failed')) }
     finally { setIssueLoading(false) }
   }
 
@@ -71,7 +71,7 @@ export default function LogisticsPage() {
         issues: p.issues.map(i => i._id === id ? { ...i, status: 'Resolved' } : i)
       }))
       toast.success('Issue resolved')
-    } catch { toast.error('Failed') }
+    } catch (err) { toast.error(errorText(err, 'Failed')) }
   }
 
   const handleAnalyse = async () => {
@@ -80,7 +80,7 @@ export default function LogisticsPage() {
       const r = await api.post('/api/logistics/analyse')
       setReadinessResult(r.data)
       toast.success(`Readiness: ${r.data.readiness_score}%`)
-    } catch { toast.error('Analysis failed') }
+    } catch (err) { toast.error(errorText(err, 'Analysis failed')) }
     finally { setReadinessLoading(false) }
   }
 
@@ -233,7 +233,8 @@ export default function LogisticsPage() {
 
           {readinessResult && (
             <div className="output-terminal" style={{ marginTop: '1rem' }}>
-              <p style={{ fontWeight: 700, color: 'var(--cyan)', marginBottom: '8px' }}>🤖 AI Readiness Report</p>
+              <p style={{ fontWeight: 700, color: 'var(--cyan)', marginBottom: '8px' }}>Readiness {readinessResult.readiness_score}%</p>
+              <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '8px' }}>{readinessResult.summary} The score is the share of items ready, minus 10 for each open issue.</p>
               {readinessResult.risks?.length > 0 && (
                 <>
                   <p style={{ fontWeight: 600, color: 'var(--red)', marginBottom: '4px' }}>Risks:</p>
