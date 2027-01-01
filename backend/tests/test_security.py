@@ -3,7 +3,6 @@ import re
 import zipfile
 
 import pytest
-from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from starlette.routing import WebSocketRoute
 from starlette.websockets import WebSocketDisconnect
@@ -21,18 +20,28 @@ def stranger(client):
     return TestClient(main.app)
 
 
+def all_routes(routes):
+    """Included routers are nested, so look inside them too."""
+    for route in routes:
+        inner = getattr(route, "original_router", None)
+        if inner is not None:
+            yield from all_routes(inner.routes)
+        else:
+            yield route
+
+
 def test_every_route_needs_the_token(stranger):
-    checked = 0
-    for route in main.app.routes:
+    checked = set()
+    for route in all_routes(main.app.routes):
         if isinstance(route, WebSocketRoute) or "WebSocket" in type(route).__name__:
             continue
         path = re.sub(r"{[^}]+}", "x", route.path)
+        checked.add(route.path)
         for method in route.methods - {"HEAD", "OPTIONS"}:
             status = stranger.request(method, path).status_code
             assert status == (200 if path in PUBLIC else 401), f"{method} {path} answered {status}"
-            checked += 1
-    assert checked >= 40
-    assert all(isinstance(r, APIRoute) for r in main.app.routes if getattr(r, "methods", None))
+    assert checked == set(main.app.openapi()["paths"]), "the walk above missed a route"
+    assert "/api/events/{event_id}/sessions/{session_id}/delay/apply" in checked
 
 
 @pytest.mark.parametrize(

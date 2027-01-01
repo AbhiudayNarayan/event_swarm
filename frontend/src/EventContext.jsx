@@ -24,8 +24,6 @@ export function EventProvider({ children }) {
     delayResult: null,
     lastRun: null,
     activeTab: 'plan',
-    submittedDelays: [],
-    cancelledIds: [],
   })
   const [budgetState, setBudgetState] = useState({
     overview: null, expenses: [], alerts: [], analyses: [], activeTab: 'overview'

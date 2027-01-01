@@ -68,25 +68,18 @@ def test_b07_empty_role_does_not_become_everyone(client, event, ai):
     assert body["email_drafts"] == []
 
 
-@pytest.mark.xfail(strict=True, reason="B09")
 def test_b09_sample_schedule_has_three_conflicts():
     from tools.conflict_checker import check_conflicts
 
     assert len(check_conflicts(json.loads(SAMPLE.read_text(encoding="utf-8")))) == 3
 
 
-@pytest.mark.xfail(strict=True, reason="B15")
 def test_b15_reported_delay_changes_the_schedule(client, event, sessions, ai):
     ai.reply = "Move things along."
-    client.post(
-        "/api/schedule/delay",
-        json={
-            "delayed_event_id": "E001",
-            "delayed_event_name": "Opening Keynote",
-            "delay_minutes": 30,
-            "all_events": event["schedule"],
-        },
-    )
+    address = "/api/events/demo_fest/sessions/E001/delay"
+    preview = client.post(address, json={"minutes": 30}).json()
+    assert sessions()["E001"]["end_time"] == "10:00", "nothing changes before the organiser confirms"
+    client.post(f"{address}/apply", json={"minutes": 30, "version": preview["version"]})
     assert sessions()["E001"]["end_time"] == "10:30"
 
 

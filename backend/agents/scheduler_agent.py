@@ -3,7 +3,7 @@ from typing import Any, Dict, List
 
 from llm import chat_model
 
-from tools.conflict_checker import check_conflicts
+from tools.conflict_checker import find_conflicts
 
 
 def _parse_json_response(text: str) -> Dict[str, Any]:
@@ -27,7 +27,7 @@ def run_scheduler_agent(events: List[Dict[str, Any]]) -> Dict[str, Any]:
     Detect and optionally resolve schedule conflicts using OpenAI.
     """
     try:
-        conflicts = check_conflicts(events)
+        conflicts, unreadable = find_conflicts(events)
         conflict_count = len(conflicts)
 
         if conflict_count == 0:
@@ -38,6 +38,7 @@ def run_scheduler_agent(events: List[Dict[str, Any]]) -> Dict[str, Any]:
                 "original_schedule": events,
                 "resolved_schedule": events,
                 "changes_made": [],
+                "unreadable": unreadable,
                 "had_conflicts": False,
             }
 
@@ -86,6 +87,7 @@ def run_scheduler_agent(events: List[Dict[str, Any]]) -> Dict[str, Any]:
             "original_schedule": events,
             "resolved_schedule": resolved_schedule,
             "changes_made": changes_made,
+            "unreadable": unreadable,
             "had_conflicts": True,
         }
     except Exception as e:

@@ -29,6 +29,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 import intake
+import schedule_api
 import security
 from llm import AIError, chat_model
 from db import get_db, serialize_doc, fresh_outputs
@@ -38,6 +39,7 @@ from agents.qa_agent import run_qa_agent
 from agents.scheduler_agent import run_scheduler_agent
 from orchestrator import swarm_app
 from state import SwarmState
+from tools.conflict_checker import find_conflicts
 from tools.uploads import decode_text, read_limited, read_people_table
 
 
@@ -102,6 +104,9 @@ app.add_middleware(
 )
 
 
+app.include_router(schedule_api.router)
+
+
 @app.exception_handler(AIError)
 async def ai_unavailable(request: Request, error: AIError):
     return JSONResponse(status_code=503, content={"detail": str(error)})
@@ -148,11 +153,6 @@ async def save_participants(request: Request):
     participants = body.get("participants", [])
     db = get_db()
     await db.events.update_one({"is_active": True}, {"$set": {"participants": participants}})
-    # Refresh app state
-    updated = await db.events.find_one({"is_active": True})
-    if updated:
-        updated["_id"] = str(updated["_id"])
-        app.state.active_event = updated
     return {"success": True, "count": len(participants)}
 
 
@@ -163,7 +163,7 @@ async def save_participants(request: Request):
 
 @app.get("/api/budget")
 async def get_budget():
-    ev = getattr(app.state, "active_event", None) or {}
+    ev = await _db_get_active_event() or {}
     budget = ev.get("budget", {})
     expenses = budget.get("expenses", [])
     spent_by_cat = {}
@@ -190,10 +190,6 @@ async def budget_setup(request: Request):
     await db.events.update_one(
         {"is_active": True}, {"$set": {"budget.total": total, "budget.allocations": allocations}}
     )
-    updated = await db.events.find_one({"is_active": True})
-    if updated:
-        updated["_id"] = str(updated["_id"])
-        app.state.active_event = updated
     return {"success": True, "total": total}
 
 
@@ -217,7 +213,7 @@ async def add_budget_expense(request: Request):
         category = auto_categorise_expense(name, amount)
         auto_cat = category
 
-    ev = getattr(app.state, "active_event", None) or {}
+    ev = await _db_get_active_event() or {}
     event_id = ev.get("event_id", "")
     expense_doc = {
         "expense_id": str(uuid.uuid4()),
@@ -235,10 +231,6 @@ async def add_budget_expense(request: Request):
     db = get_db()
     await db.budget_entries.insert_one({**expense_doc, "_id": expense_doc["expense_id"]})
     await db.events.update_one({"is_active": True}, {"$push": {"budget.expenses": expense_doc}})
-    updated = await db.events.find_one({"is_active": True})
-    if updated:
-        updated["_id"] = str(updated["_id"])
-        app.state.active_event = updated
     return {"success": True, "expense": expense_doc}
 
 
@@ -248,17 +240,13 @@ async def update_budget_expense(expense_id: str, request: Request):
     db = get_db()
     await db.budget_entries.update_one({"_id": expense_id}, {"$set": body})
     # Also update inside the event doc
-    ev = getattr(app.state, "active_event", None) or {}
+    ev = await _db_get_active_event() or {}
     expenses = ev.get("budget", {}).get("expenses", [])
     for i, e in enumerate(expenses):
         if e.get("expense_id") == expense_id:
             expenses[i] = {**e, **body}
             break
     await db.events.update_one({"is_active": True}, {"$set": {"budget.expenses": expenses}})
-    updated = await db.events.find_one({"is_active": True})
-    if updated:
-        updated["_id"] = str(updated["_id"])
-        app.state.active_event = updated
     return {"success": True}
 
 
@@ -269,10 +257,6 @@ async def delete_budget_expense(expense_id: str):
     await db.events.update_one(
         {"is_active": True}, {"$pull": {"budget.expenses": {"expense_id": expense_id}}}
     )
-    updated = await db.events.find_one({"is_active": True})
-    if updated:
-        updated["_id"] = str(updated["_id"])
-        app.state.active_event = updated
     return {"success": True}
 
 
@@ -280,7 +264,7 @@ async def delete_budget_expense(expense_id: str):
 async def budget_analyse():
     from agents.budget_agent import run_budget_agent
 
-    ev = getattr(app.state, "active_event", None) or {}
+    ev = await _db_get_active_event() or {}
     budget = ev.get("budget", {})
     result = run_budget_agent(
         event_name=ev.get("event_name", ""),
@@ -293,16 +277,12 @@ async def budget_analyse():
     result["timestamp"] = datetime.now(timezone.utc).isoformat()
     db = get_db()
     await db.events.update_one({"is_active": True}, {"$push": {"outputs.budget_analyses": result}})
-    updated = await db.events.find_one({"is_active": True})
-    if updated:
-        updated["_id"] = str(updated["_id"])
-        app.state.active_event = updated
     return result
 
 
 @app.get("/api/budget/export")
 async def budget_export():
-    ev = getattr(app.state, "active_event", None) or {}
+    ev = await _db_get_active_event() or {}
     expenses = ev.get("budget", {}).get("expenses", [])
     lines = ["name,amount,category,vendor,date,notes"]
     for e in expenses:
@@ -328,7 +308,7 @@ async def budget_export():
 
 @app.get("/api/logistics")
 async def get_logistics():
-    ev = getattr(app.state, "active_event", None) or {}
+    ev = await _db_get_active_event() or {}
     event_id = ev.get("event_id", "")
     db = get_db()
     items = await db.logistics_items.find({"event_id": event_id}).to_list(500)
@@ -341,7 +321,7 @@ async def get_logistics():
 
 @app.post("/api/logistics/seed")
 async def logistics_seed():
-    ev = getattr(app.state, "active_event", None) or {}
+    ev = await _db_get_active_event() or {}
     event_id = ev.get("event_id", "")
     db = get_db()
     existing = await db.logistics_items.count_documents({"event_id": event_id})
@@ -398,7 +378,7 @@ async def create_logistics_issue(request: Request):
     from agents.logistics_agent import suggest_issue_resolution
 
     body = await request.json()
-    ev = getattr(app.state, "active_event", None) or {}
+    ev = await _db_get_active_event() or {}
     event_id = ev.get("event_id", "")
 
     suggestions = suggest_issue_resolution(
@@ -442,7 +422,7 @@ async def logistics_analyse():
     from agents.logistics_agent import run_logistics_agent
     from datetime import datetime
 
-    ev = getattr(app.state, "active_event", None) or {}
+    ev = await _db_get_active_event() or {}
     event_id = ev.get("event_id", "")
     db = get_db()
     items = await db.logistics_items.find({"event_id": event_id}).to_list(500)
@@ -459,10 +439,6 @@ async def logistics_analyse():
     )
     result["timestamp"] = datetime.now(timezone.utc).isoformat()
     await db.events.update_one({"is_active": True}, {"$push": {"outputs.logistics_analyses": result}})
-    updated = await db.events.find_one({"is_active": True})
-    if updated:
-        updated["_id"] = str(updated["_id"])
-        app.state.active_event = updated
     return result
 
 
@@ -493,200 +469,28 @@ class ScheduleParseRequest(BaseModel):
     natural_text: str
 
 
-class ScheduleDelayRequest(BaseModel):
-    delayed_event_id: str
-    delayed_event_name: str
-    delay_minutes: int
-    all_events: List[dict]
-
-
 @app.post("/api/schedule/parse", dependencies=[Depends(security.ai_limit)])
 async def schedule_parse_endpoint(payload: ScheduleParseRequest):
-    try:
-        from dotenv import load_dotenv
-
-        load_dotenv()
-        import json
-        from langchain_core.messages import SystemMessage, HumanMessage
-
-        llm = chat_model(temperature=0)
-        messages = [
-            SystemMessage(
-                content="Parse the event schedule from natural language into a JSON array. Each event must have: id (E001, E002...), name, speaker (empty string if none), start_time (HH:MM 24hr), end_time (HH:MM 24hr), room. Return ONLY the raw JSON array, no markdown, no explanation."
-            ),
-            HumanMessage(content=payload.natural_text),
-        ]
-        response = llm.invoke(messages)
-        text = response.content.strip()
-        # Strip markdown code fences if present
-        if text.startswith("```"):
-            text = text.split("```")[1]
-            if text.startswith("json"):
-                text = text[4:]
-        parsed_events = json.loads(text.strip())
-
-        # Room conflict detection: same room AND time overlap
-        room_conflicts = []
-        for i, e1 in enumerate(parsed_events):
-            for j, e2 in enumerate(parsed_events):
-                if j <= i:
-                    continue
-                if e1.get("room", "").strip().lower() != e2.get("room", "").strip().lower():
-                    continue
-                # Parse times
-                try:
-                    s1h, s1m = map(int, e1["start_time"].split(":"))
-                    e1h, e1m = map(int, e1["end_time"].split(":"))
-                    s2h, s2m = map(int, e2["start_time"].split(":"))
-                    e2h, e2m = map(int, e2["end_time"].split(":"))
-                    start1 = s1h * 60 + s1m
-                    end1 = e1h * 60 + e1m
-                    start2 = s2h * 60 + s2m
-                    end2 = e2h * 60 + e2m
-                    if start1 < end2 and start2 < end1:
-                        overlap_start = max(start1, start2)
-                        overlap_end = min(end1, end2)
-                        time_overlap = f"{overlap_start // 60:02d}:{overlap_start % 60:02d} – {overlap_end // 60:02d}:{overlap_end % 60:02d}"
-                        room_conflicts.append(
-                            {
-                                "event1_name": e1["name"],
-                                "event2_name": e2["name"],
-                                "room": e1["room"],
-                                "time_overlap": time_overlap,
-                            }
-                        )
-                except Exception:
-                    pass
-
-        return {
-            "events": parsed_events,
-            "room_conflicts": room_conflicts,
-            "has_room_conflicts": len(room_conflicts) > 0,
+    sessions, warnings = await intake.read_schedule(payload.natural_text)
+    conflicts, unreadable = find_conflicts(sessions)
+    room_conflicts = [
+        {
+            "event1_name": c["event1"],
+            "event2_name": c["event2"],
+            "room": c["room"],
+            "time_overlap": c["time_overlap"],
         }
-    except Exception as e:
-        return JSONResponse(status_code=500, content={"error": str(e)})
-
-
-@app.post("/api/schedule/delay", dependencies=[Depends(security.ai_limit)])
-async def schedule_delay_endpoint(payload: ScheduleDelayRequest):
-    try:
-        from dotenv import load_dotenv
-
-        load_dotenv()
-        from langchain_core.messages import SystemMessage, HumanMessage
-
-        all_events = payload.all_events
-        delayed_id = payload.delayed_event_id
-        delay_mins = payload.delay_minutes
-
-        delayed_event = next((e for e in all_events if e.get("id") == delayed_id), None)
-        if not delayed_event:
-            return JSONResponse(status_code=400, content={"error": "Event not found"})
-
-        # Compute new end time
-        try:
-            eh, em = map(int, delayed_event["end_time"].split(":"))
-            orig_end_mins = eh * 60 + em
-            new_end_mins = orig_end_mins + delay_mins
-            new_end_time = f"{new_end_mins // 60:02d}:{new_end_mins % 60:02d}"
-        except Exception:
-            new_end_time = delayed_event["end_time"]
-            orig_end_mins = 0
-
-        # Find affected events
-        affected_events = []
-        delayed_speaker = delayed_event.get("speaker", "").strip()
-        delayed_room = delayed_event.get("room", "").strip()
-
-        for ev in all_events:
-            if ev.get("id") == delayed_id:
-                continue
-            try:
-                sh, sm = map(int, ev["start_time"].split(":"))
-                ev_start = sh * 60 + sm
-            except Exception:
-                continue
-
-            reason = None
-            if ev.get("room", "").strip().lower() == delayed_room.lower():
-                if orig_end_mins <= ev_start < new_end_mins:
-                    reason = "room"
-            if (
-                not reason
-                and delayed_speaker
-                and ev.get("speaker", "").strip().lower() == delayed_speaker.lower()
-            ):
-                if orig_end_mins <= ev_start < new_end_mins:
-                    reason = "speaker"
-            if reason:
-                affected_events.append(
-                    {
-                        "id": ev.get("id"),
-                        "name": ev.get("name"),
-                        "start_time": ev.get("start_time"),
-                        "room": ev.get("room"),
-                        "reason": reason,
-                    }
-                )
-
-        # the AI model impact summary
-        llm = chat_model(temperature=0.4)
-        user_prompt = f"Event: {payload.delayed_event_name} ran {delay_mins} minutes over. Affected sessions: {affected_events}. Full schedule: {all_events}"
-        messages = [
-            SystemMessage(
-                content="You are an event operations assistant. An event has run over time. Based on the delay and affected sessions, write a concise impact summary and suggest specific time adjustments. Be practical, max 4 sentences."
-            ),
-            HumanMessage(content=user_prompt),
-        ]
-        gpt_response = llm.invoke(messages)
-        suggestion = gpt_response.content.strip()
-
-        affected_names = [a["name"] for a in affected_events]
-        notification_message = (
-            f"⚠️ Schedule Update: {payload.delayed_event_name} ran {delay_mins} mins late. "
-            + (
-                f"Affected: {', '.join(affected_names)}. "
-                if affected_names
-                else "No downstream sessions affected. "
-            )
-            + suggestion
-        )
-
-        # Persist to MongoDB so swarm context and history can access it
-        from datetime import datetime, timezone
-
-        change_doc = {
-            "event_name": payload.delayed_event_name,
-            "delay_minutes": delay_mins,
-            "new_end_time": new_end_time,
-            "affected_emails": [],  # populated by email_agent later
-            "changes": [f"{payload.delayed_event_name} delayed by {delay_mins} min. New end: {new_end_time}"]
-            + [f"Affected: {a['name']} ({a['reason']})" for a in affected_events],
-            "trigger": f"Manual delay report: {payload.delayed_event_name} +{delay_mins}min",
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-        }
-        try:
-            db = get_db()
-            await db.events.update_one(
-                {"is_active": True}, {"$push": {"outputs.schedule_changes": change_doc}}
-            )
-            updated = await db.events.find_one({"is_active": True})
-            if updated:
-                updated["_id"] = str(updated["_id"])
-                app.state.active_event = updated
-        except Exception:
-            pass  # DB write failure should not block the response
-
-        return {
-            "delayed_event": payload.delayed_event_name,
-            "delay_minutes": delay_mins,
-            "new_end_time": new_end_time,
-            "affected_events": affected_events,
-            "suggestion": suggestion,
-            "notification_message": notification_message,
-        }
-    except Exception as e:
-        return JSONResponse(status_code=500, content={"error": str(e)})
+        for c in conflicts
+        if c["type"] == "room"
+    ]
+    return {
+        "events": sessions,
+        "warnings": warnings,
+        "unreadable": unreadable,
+        "conflicts": conflicts,
+        "room_conflicts": room_conflicts,
+        "has_room_conflicts": bool(room_conflicts),
+    }
 
 
 @app.post("/api/swarm/run", dependencies=[Depends(security.ai_limit)])
@@ -1269,13 +1073,6 @@ async def _migrate_json_files_to_mongo():
 async def startup_load_active_event():
     security.check_settings()
     await _migrate_json_files_to_mongo()
-    ev = await _db_get_active_event()
-    if ev:
-        app.state.active_event = ev
-        app.state.active_event_id = ev.get("event_id")
-    else:
-        app.state.active_event = {}
-        app.state.active_event_id = None
 
 
 # ── Rich context builder ─────────────────────────────────────────────────────
@@ -1539,10 +1336,6 @@ async def activate_event(event_id: str):
     db = get_db()
     await db.events.update_many({}, {"$set": {"is_active": False}})
     await db.events.update_one({"event_id": event_id}, {"$set": {"is_active": True}})
-    # Refresh app.state
-    fresh = await _db_get_active_event()
-    app.state.active_event = fresh or {}
-    app.state.active_event_id = event_id
     return {"status": "ok", "active_event_id": event_id, "event_name": data.get("event_name")}
 
 
@@ -1553,11 +1346,7 @@ async def delete_event(event_id: str):
     existing = await _db_load_event(event_id)
     if not existing:
         raise HTTPException(status_code=404, detail=f"Event '{event_id}' not found")
-    was_active = existing.get("is_active", False)
     await db.events.delete_one({"event_id": event_id})
-    if was_active:
-        app.state.active_event = {}
-        app.state.active_event_id = None
     return {"status": "deleted", "event_id": event_id}
 
 
@@ -1753,8 +1542,6 @@ async def save_setup_context(request: Request):
         changes["is_active"] = True
     await db.events.update_one({"event_id": event_id}, {"$set": changes})
 
-    app.state.active_event = await _db_get_active_event() or {}
-    app.state.active_event_id = app.state.active_event.get("event_id")
     saved = await _db_load_event(event_id) or {}
     role_counts: Dict[str, int] = {}
     for p in saved.get("participants", []):
