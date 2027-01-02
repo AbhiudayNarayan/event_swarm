@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import { useEventConfig } from '../EventContext'
-import { api } from '../shared'
+import { api, errorText } from '../api'
 import toast from 'react-hot-toast'
 
 export default function EventsPage() {
@@ -32,8 +32,8 @@ export default function EventsPage() {
     try {
       const res = await api.get('/api/events')
       setEvents(res.data.events || [])
-    } catch (e) {
-      toast.error('Failed to fetch events')
+    } catch (err) {
+      toast.error(errorText(err, 'The events could not be loaded.'))
     } finally {
       setIsLoading(false)
     }
@@ -49,8 +49,8 @@ export default function EventsPage() {
       toast.success('Event activated')
       refreshContext()
       fetchEvents()
-    } catch (e) {
-      toast.error('Failed to activate')
+    } catch (err) {
+      toast.error(errorText(err, 'The event was not activated.'))
     }
   }
 
@@ -63,8 +63,20 @@ export default function EventsPage() {
         refreshContext()
       }
       fetchEvents()
-    } catch (e) {
-      toast.error('Failed to delete')
+    } catch (err) {
+      toast.error(errorText(err, 'The event was not deleted.'))
+    }
+  }
+
+  /** Two events may share a name, but only if the organiser says so. */
+  const createEvent = async (body) => {
+    try {
+      return (await api.post('/api/setup/context', body)).data
+    } catch (err) {
+      if (err.response?.data?.detail?.code !== 'event_exists') throw err
+      if (!window.confirm(`${errorText(err)}\n\nCreate a second, separate event with the same name?`)) return null
+      body.append('allow_duplicate_name', 'true')
+      return (await api.post('/api/setup/context', body)).data
     }
   }
 
@@ -96,25 +108,21 @@ export default function EventsPage() {
         body.append('schedule_natural', formData.schedule_text)
       }
 
-      const res = await api.post('/api/setup/context', body, {
-        headers: { 'Content-Type': 'multipart/form-data' }
+      const data = await createEvent(body)
+      if (!data) return
+      toast.success(`Event created: ${data.events_loaded} sessions, ${data.participants_loaded} people`)
+      data.warnings.forEach(warning => toast(warning, { icon: '⚠️', duration: 15000 }))
+      setShowCreateModal(false)
+      refreshContext()
+      fetchEvents()
+      setFormData({
+        event_name: '', event_date: '', venue: '', target_audience: '', description: '',
+        participants_method: 'upload', participants_file: null, participants_text: '',
+        schedule_method: 'upload', schedule_file: null, schedule_text: ''
       })
-      if (res.status === 200) {
-        toast.success('Event created successfully!')
-        setShowCreateModal(false)
-        refreshContext()
-        fetchEvents()
-        setFormData({
-          event_name: '', event_date: '', venue: '', target_audience: '', description: '',
-          participants_method: 'upload', participants_file: null, participants_text: '',
-          schedule_method: 'upload', schedule_file: null, schedule_text: ''
-        })
-        setStep(1)
-      } else {
-        toast.error('Failed to create event')
-      }
+      setStep(1)
     } catch (err) {
-      toast.error('Error creating event')
+      toast.error(errorText(err, 'The event was not created.'))
     } finally {
       setIsSubmitting(false)
     }
@@ -293,7 +301,7 @@ export default function EventsPage() {
                   ) : (
                     <div>
                       <textarea rows="6" placeholder="e.g. We have John Doe (john@example.com) acting as a Judge, and team Alpha consists of..." value={formData.participants_text} onChange={e => setFormData({...formData, participants_text: e.target.value})} style={{ width: '100%', padding: '16px', background: 'var(--bg-input)', border: '1px solid var(--border)', borderRadius: '12px', color: 'white', fontSize: '15px', resize: 'vertical' }} />
-                      <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '8px' }}>GPT-4o will automatically extract names, emails, and roles from your text.</p>
+                      <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '8px' }}>AI will automatically extract names, emails, and roles from your text.</p>
                     </div>
                   )}
                 </div>
@@ -323,7 +331,7 @@ export default function EventsPage() {
                   ) : (
                     <div>
                       <textarea rows="8" placeholder="e.g. Day 1 starts with a Keynote at 9 AM in Hall A by Dr. Smith. Then at 10 AM we have the Python Workshop in Room 101..." value={formData.schedule_text} onChange={e => setFormData({...formData, schedule_text: e.target.value})} style={{ width: '100%', padding: '16px', background: 'var(--bg-input)', border: '1px solid var(--border)', borderRadius: '12px', color: 'white', fontSize: '15px', resize: 'vertical', fontFamily: 'monospace' }} />
-                      <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '8px' }}>GPT-4o will instantly convert your prose into scheduled events with times and rooms.</p>
+                      <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '8px' }}>AI will instantly convert your prose into scheduled events with times and rooms.</p>
                     </div>
                   )}
                 </div>

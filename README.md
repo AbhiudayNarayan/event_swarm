@@ -1,104 +1,124 @@
-# EL Swarm — Event Logistics Swarm 
-This project was made during the Neurathon 2026 and I am currently improving it to reduce the bugs that were present in it during hackathon submission.
+# EL Swarm
 
-> A multi-agent AI platform for end-to-end event management.
+EL Swarm helps organisers run an event from one place: schedule, people, emails, social posts, budget,
+logistics and attendee questions. You write what happened in plain words, for example "the keynote is 30
+minutes late, tell everyone affected". AI works out what you mean, ordinary code checks and carries it out,
+and you approve every email before it is sent.
 
-EL Swarm orchestrates **7 specialized GPT‑4o agents** through a single LangGraph-powered workflow to automate coordination across scheduling, communications, budgeting, logistics, and attendee Q&A. Built for **Neurathon ’26**.
+It began at Neurathon 2026. This is version 1, now safe to demo. The plan for version 2 is in
+[docs/plan](docs/plan).
 
----
+## What it does today
 
-## ✨ Highlights
+| Screen | What you can do |
+|---|---|
+| Events | Create events from CSV, Excel-exported CSV, JSON or plain text, and switch between them |
+| Event Settings | Dates, venue, branding and the base email text |
+| Scheduler | See clashes (same room or speaker), add, edit, cancel, delete, and preview a delay before saving it |
+| Swarm | Chat: delay or cancel a session, draft emails and posts, ask about budget and equipment |
+| Email Agent | Draft one email per person, read each exact text, approve, and see what happened to each one |
+| Content Agent | Draft posts for X, LinkedIn and Instagram, with a character count and a copy button |
+| Budget, Logistics | Track spending, equipment and issues. Code does the sums; AI only comments on them |
+| Q&A Bot | Answers from the saved schedule, and names the session each answer came from |
 
-- **One prompt → full workflow**: trigger the swarm and watch each agent collaborate in sequence.
-- **Real-time dashboard**: React + Tailwind UI with **WebSocket** activity streaming.
-- **Conflict-aware scheduling**: detect & resolve schedule overlaps from JSON input.
-- **Personalized outreach**: generate invite/follow-up emails from participant CSVs.
-- **Social content in minutes**: draft platform-specific posts + a posting plan.
-- **Budget & logistics tracking**: allocations, expenses, vendors, venue notes.
-- **Grounded attendee Q&A**: answers based on the current schedule + generated artifacts.
+## What it does not do yet
 
-## 🧠 Agents
+- **It does not publish to social networks.** Posts are drafts that you copy.
+- **There are no user accounts.** Everyone shares one password, and one event is active for everybody.
+- **Email goes through one Gmail account,** which allows about 500 emails a day.
+- The live activity feed works in one browser tab at a time.
 
-| Agent | What it does |
-|------|--------------|
-| **Swarm Orchestrator** | Runs the end‑to‑end multi-agent graph |
-| **Scheduler** | Detects conflicts + proposes resolutions |
-| **Email** | Drafts personalized emails from participant data |
-| **Content / Social** | Generates LinkedIn/Twitter/Instagram content + schedule |
-| **Budget** | Tracks allocations, expenses, and summaries |
-| **Logistics** | Manages vendors, venue, and operational notes |
-| **Participant Q&A** | Answers attendee questions grounded in event context |
+## Run it on your computer
 
-## 🧱 Tech Stack
+You need [uv](https://docs.astral.sh/uv/), [Node.js](https://nodejs.org/) 22 or newer, Docker, and an
+[OpenAI API key](https://platform.openai.com/api-keys).
 
-- **Backend**: FastAPI, LangGraph, LangChain, OpenAI (GPT‑4o), Motor (MongoDB), WebSockets
-- **Frontend**: React, Vite, Tailwind CSS
-- **Data**: CSV/JSON sample inputs for quick demos
-
-## 📁 Project Structure
-
-- `backend/`
-  - `main.py` — FastAPI app + HTTP/WebSocket endpoints
-  - `orchestrator.py` — LangGraph `swarm_app` wiring nodes
-  - `state.py` — `SwarmState` definition
-  - `db.py` — MongoDB connection (Motor) + helpers
-  - `agents/` — content, scheduler, email, budget, logistics, qa, registry
-  - `tools/` — schedule conflict + CSV utilities
-  - `sample_data/` — demo participants/schedule/sponsors
-  - `requirements.txt` — backend dependencies
-- `frontend/`
-  - Vite + React + Tailwind dashboard
-  - `src/pages/` — Dashboard, Swarm, Content, Scheduler, Budget, Email, Logistics, Q&A
-
----
-
-## 🚀 Quickstart
-
-### 1) Backend (FastAPI)
+**1. Database**
 
 ```bash
-cd backend
-python -m venv .venv
-# Windows: .\.venv\Scripts\activate
-# macOS/Linux:
-source .venv/bin/activate
-
-pip install -r requirements.txt
+docker run -d --name el-swarm-mongo -p 127.0.0.1:27017:27017 -v el-swarm-data:/data/db mongo:8
 ```
 
-Create `backend/.env`:
+If port 27017 is taken, use `-p 127.0.0.1:27018:27017` and change the port in `MONGODB_URI` below.
+
+**2. Settings.** Create `backend/.env`:
 
 ```bash
 OPENAI_API_KEY=your_openai_key
 MONGODB_URI=mongodb://localhost:27017
 MONGODB_DB=event_swarm
+
+# The password for the sign-in screen, at least 32 characters. Create one with:
+#   python -c "import secrets; print(secrets.token_urlsafe(32))"
+ADMIN_TOKEN=paste_your_random_password_here
+
+# Shows the API documentation at /docs. Leave it out on a server.
+ENV=development
+
+# Only needed for sending email. Use a Gmail app password, not your normal password.
+GMAIL_USER=
+GMAIL_APP_PASSWORD=
 ```
 
-Run the API:
+**3. Backend**
 
 ```bash
-uvicorn main:app --reload --host 0.0.0.0 --port 8000
+cd backend
+uv sync
+uv run python -m uvicorn main:app --port 8000
 ```
 
-### 2) Frontend (React)
+**4. Website,** in a second terminal:
 
 ```bash
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
-Open the printed dev URL (typically `http://localhost:5173`) and ensure the API base is `http://localhost:8000`.
+Open http://localhost:5173 and sign in with your `ADMIN_TOKEN`.
 
----
+## Try it
 
-## 🧪 Demo Flow
+1. **Events → Create New Event.** Upload `backend/sample_data/sample_participants.csv` and
+   `sample_schedule.json`.
+2. **Scheduler.** The sample has 3 real clashes. Edit a session, refresh, and see that it stayed.
+3. **Scheduler → Live Tracking → Delay.** You see the new times first, then save them.
+4. **Swarm:** "Send a reminder to all judges". Read the emails. Nothing is sent until you approve.
+5. **Swarm:** "Cancel the workshop". There are three, so it asks which one.
+6. **Q&A Bot:** "What time is the keynote?"
 
-1. **Create/Select an Event** (Dashboard / Setup)
-2. **Scheduler**: load `backend/sample_data/sample_schedule.json` to detect/resolve conflicts
-3. **Content**: generate social posts + a posting schedule
-4. **Email**: use `backend/sample_data/sample_participants.csv` for personalized outreach
-5. **Budget**: set allocations + track expenses
-6. **Logistics**: capture vendor/venue notes
-7. **Swarm**: run the full orchestration and watch the live activity log
-8. **Q&A**: ask attendee questions ("What time is the keynote?") grounded in your schedule
+## Settings for a server
+
+| Variable | Meaning |
+|---|---|
+| `ADMIN_TOKEN` | Required. The app does not start without at least 32 characters |
+| `CORS_ORIGINS` | Website addresses that may call the API, separated by commas |
+| `LLM_FAST` | The OpenAI model. The default is in `backend/llm.py` |
+| `LLM_REASONING_EFFORT` | `none` by default. Use `default` for a model that does not know this setting |
+| `AI_REQUESTS_PER_MINUTE` | 20 by default, for the whole app |
+
+`render.yaml` and `netlify.toml` describe the Render and Netlify deployment.
+
+## Checks
+
+The tests start their own MongoDB in Docker, use a fake AI and a fake mail server, and never go online.
+
+```bash
+cd backend
+uv run ruff check . && uv run ruff format --check . && uv run python -m pytest -q
+
+cd frontend
+npm run lint && npm test && npm run build
+```
+
+To compare two AI models on the same inputs, see `backend/tests/golden/run.py`. It uses the real OpenAI API.
+
+## How it is built
+
+- `backend/`: FastAPI, MongoDB, LangChain with OpenAI
+  - `chat.py` turns a sentence into a checked plan; `selection.py` decides which session and which people
+  - `schedule_api.py` and `tools/conflict_checker.py` hold all schedule changes and time arithmetic
+  - `email_batches.py` and `mail.py` store, approve and send emails
+  - `agents/` writes text; `llm.py` is the only file that names a model
+- `frontend/`: React, Vite, Tailwind CSS

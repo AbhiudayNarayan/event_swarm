@@ -1,0 +1,47 @@
+[project]
+name = "el-swarm-backend"
+version = "1.0.0"
+description = "EL Swarm v1 API"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+    "fastapi",
+    "uvicorn",
+    "langgraph",
+    "langchain-openai",
+    "langchain-core",
+    "langchain-community",
+    "pandas",
+    "openpyxl",
+    "python-dotenv",
+    "openai",
+    "motor",
+    "pymongo",
+    "python-multipart",
+    "websockets",
+]
+
+[dependency-groups]
+dev = ["httpx", "pytest", "ruff"]
+
+[tool.uv]
+package = false
+# Poisoned releases are usually caught within days, so never install a brand new one.
+exclude-newer = "7 days"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "--strict-markers"
+
+[tool.ruff]
+line-length = 110
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "B", "ASYNC"]
+# B008: FastAPI declares File() and Form() in argument defaults by design.
+ignore = ["B008"]
+
+[tool.ruff.lint.per-file-ignores]
+# main.py imports inside sections; moving them is not part of Stage 1.
+"main.py" = ["E402"]
+"db.py" = ["E402"]

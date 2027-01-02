@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react'
-import { api } from '../shared'
+import { api, errorText } from '../api'
 import { toast } from 'react-hot-toast'
 import { useEventConfig } from '../EventContext'
 
@@ -8,7 +8,7 @@ const tabActiveStyle = { padding: '0.6rem 1.5rem', borderRadius: '8px', border: 
 const tabInactive    = { padding: '0.6rem 1.5rem', borderRadius: '8px', border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--text-secondary)', cursor: 'pointer', fontWeight: 600 }
 
 export default function BudgetPage() {
-  const { budgetState, setBudgetState, eventName } = useEventConfig()
+  const { budgetState, setBudgetState } = useEventConfig()
   const { activeTab, overview, expenses, analyses } = budgetState
   const setActiveTab = t => setBudgetState(p => ({ ...p, activeTab: t }))
 
@@ -27,8 +27,8 @@ export default function BudgetPage() {
         expenses: d.expenses || [],
       }))
       setSetupForm({ total: d.total || 0, allocations: d.allocations || {} })
-    }).catch(() => {})
-  }, [])
+    }).catch(err => toast.error(errorText(err, 'The budget could not be loaded.')))
+  }, [setBudgetState])
 
   const totalBudget = overview?.total || 0
   const totalSpent = overview?.summary?.total_spent || expenses.reduce((s, e) => s + (e.amount || 0), 0)
@@ -42,7 +42,7 @@ export default function BudgetPage() {
       toast.success('Budget saved')
       const r = await api.get('/api/budget')
       setBudgetState(p => ({ ...p, overview: { total: r.data.total, allocations: r.data.allocations, summary: r.data.summary }, expenses: r.data.expenses || [] }))
-    } catch { toast.error('Failed to save budget') }
+    } catch (err) { toast.error(errorText(err, 'Failed to save budget')) }
   }
 
   const handleAddExpense = async () => {
@@ -57,7 +57,7 @@ export default function BudgetPage() {
       setExpenseForm({ name: '', amount: '', vendor: '', date: '', category: '', notes: '' })
       const r = await api.get('/api/budget')
       setBudgetState(p => ({ ...p, overview: { total: r.data.total, allocations: r.data.allocations, summary: r.data.summary }, expenses: r.data.expenses || [] }))
-    } catch { toast.error('Failed to add expense') }
+    } catch (err) { toast.error(errorText(err, 'Failed to add expense')) }
   }
 
   const handleDelete = async (id) => {
@@ -67,7 +67,7 @@ export default function BudgetPage() {
       toast.success('Deleted')
       const r = await api.get('/api/budget')
       setBudgetState(p => ({ ...p, overview: { total: r.data.total, allocations: r.data.allocations, summary: r.data.summary }, expenses: r.data.expenses || [] }))
-    } catch { toast.error('Failed') }
+    } catch (err) { toast.error(errorText(err, 'Failed')) }
   }
 
   const handleAnalyse = async () => {
@@ -77,7 +77,7 @@ export default function BudgetPage() {
       setAnalysisResult(r.data)
       setBudgetState(p => ({ ...p, analyses: [...p.analyses, r.data] }))
       toast.success('Analysis complete')
-    } catch { toast.error('Analysis failed') }
+    } catch (err) { toast.error(errorText(err, 'Analysis failed')) }
     finally { setAnalysisLoading(false) }
   }
 
@@ -89,7 +89,7 @@ export default function BudgetPage() {
       const a = document.createElement('a')
       a.href = url; a.download = 'budget_expenses.csv'; a.click()
       toast.success(`Exported ${r.data.count} expenses`)
-    } catch { toast.error('Export failed') }
+    } catch (err) { toast.error(errorText(err, 'Export failed')) }
   }
 
   const filteredExpenses = filterCat === 'All' ? expenses : expenses.filter(e => e.category === filterCat)
@@ -99,7 +99,7 @@ export default function BudgetPage() {
       <div className="page-header-card">
         <div>
           <h2 className="page-header">💰 Budget Agent</h2>
-          <p className="page-subtitle">Track expenses · Detect overruns · GPT-4o analysis</p>
+          <p className="page-subtitle">Track expenses · Detect overruns · AI analysis</p>
         </div>
       </div>
 
@@ -170,7 +170,7 @@ export default function BudgetPage() {
               </button>
               {analysisResult && (
                 <div className="output-terminal" style={{ marginTop: '1rem' }}>
-                  <p style={{ fontWeight: 700, color: 'var(--cyan)', marginBottom: '8px' }}>GPT-4o Analysis</p>
+                  <p style={{ fontWeight: 700, color: 'var(--cyan)', marginBottom: '8px' }}>AI Analysis</p>
                   <p style={{ whiteSpace: 'pre-wrap', lineHeight: 1.7 }}>{analysisResult.insights}</p>
                   {analysisResult.suggestions?.length > 0 && (
                     <ul style={{ marginTop: '8px', paddingLeft: '18px' }}>

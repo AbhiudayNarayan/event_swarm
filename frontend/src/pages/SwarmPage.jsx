@@ -1,53 +1,25 @@
 import React, { useState, useRef, useEffect } from 'react'
 import { toast } from 'react-hot-toast'
-import { api } from '../shared'
+import { api, errorText } from '../api'
+import EmailBatch from '../components/EmailBatch'
+import PostDrafts from '../components/PostDrafts'
 import ReactMarkdown from 'react-markdown'
 import { useEventConfig } from '../EventContext'
 
 // ── Constants ───────────────────────────────────────────────────────────────
-const STARTERS = [
-  '⏱ The opening keynote in Hall A is running 30 minutes late',
-  '🚫 The 2pm workshop in Room 2 has been cancelled',
-  '📧 Send a reminder email to all judges for tomorrow\'s sessions',
-  '📣 Draft a sponsor spotlight post for TechCorp',
-  '🌅 Generate the morning brief for Day 2',
-  '📅 Check the schedule for any room conflicts',
-]
-
 const AGENT_META = {
   scheduler_agent: { icon: '📅', label: 'Scheduler Agent' },
   content_agent:   { icon: '🎨', label: 'Content Agent' },
   email_agent:     { icon: '📧', label: 'Email Agent' },
-}
-
-/** Read the stored event name from localStorage — same source SetupPage writes. */
-function getStoredEventName() {
-  try {
-    const saved = localStorage.getItem('swarm_event_config')
-    if (saved) {
-      const cfg = JSON.parse(saved)
-      return cfg.eventName || 'default'
-    }
-  } catch (_) {}
-  return 'default'
-}
-
-function getContextLoaded() {
-  try {
-    const saved = localStorage.getItem('swarm_event_config')
-    if (saved) return JSON.parse(saved).contextLoaded === true
-  } catch (_) {}
-  return false
+  budget_agent:    { icon: '💰', label: 'Budget Agent' },
+  logistics_agent: { icon: '📦', label: 'Logistics Agent' },
 }
 
 // ── Main Component ──────────────────────────────────────────────────────────
 export default function SwarmPage() {
-  // Read directly from localStorage — EventContext.eventName can be stale
-  // if the user saved via the "Load Sample & Save" path without navigating through
-  // the normal form submission.
   const textareaRef = useRef(null)
   const chatEndRef = useRef(null)
-  const { activeEvent, isLoading, setGeneratedImages, eventName, swarmEvents, setSwarmEvents } = useEventConfig()
+  const { eventName, swarmEvents, setSwarmEvents, refresh } = useEventConfig()
 
   const [messages, setMessages]       = useState([])
   const [input, setInput]             = useState('')
@@ -55,10 +27,6 @@ export default function SwarmPage() {
   const [ctxStatus, setCtxStatus]     = useState(null)
   const [expandedIds, setExpandedIds] = useState({})
   const [isListening, setIsListening] = useState(false)
-
-  // Remove duplicate textareaRef and chatEndRef declarations from here
-  // const chatEndRef = useRef(null)
-  // const textareaRef = useRef(null)
 
   // ── Scroll to bottom whenever messages change ────────────────────────────
   useEffect(() => {
@@ -79,16 +47,14 @@ export default function SwarmPage() {
           setMessages(loaded)
         }
       })
-      .catch(() => {})  // silently ignore if backend not yet up
+      .catch(err => toast.error(errorText(err, 'The chat history could not be loaded.')))
   }, [])
 
   // ── Fetch context status on mount ────────────────────────────────────────
   useEffect(() => {
     api.get('/api/setup/context/status', { params: { event_name: eventName } })
       .then(r => setCtxStatus(r.data))
-      .catch(() => {
-        setCtxStatus({ loaded: getContextLoaded(), events_count: '?', participants_count: '?' })
-      })
+      .catch(() => setCtxStatus({ loaded: false }))
   }, [eventName])
 
   // ── Auto-resize textarea ─────────────────────────────────────────────────
@@ -146,16 +112,16 @@ export default function SwarmPage() {
       const botMsg = {
         id: Date.now() + 1,
         role: 'bot',
-        text: data.display_message || data.understood || 'Done.',
+        text: data.display_message || data.understood || 'The server sent an empty answer.',
         data,
       }
       setMessages(prev => [...prev, botMsg])
+      if (data.agents_fired?.includes('scheduler_agent')) refresh()
     } catch (err) {
-      const errMsg = err?.response?.data?.detail || err.message || 'Unknown error'
       setMessages(prev => [...prev, {
         id: Date.now() + 1,
         role: 'bot',
-        text: `❌ Error: ${errMsg}`,
+        text: `❌ ${errorText(err)}`,
         data: null,
       }])
     } finally {
@@ -167,23 +133,6 @@ export default function SwarmPage() {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
       sendMessage(input)
-    }
-  }
-
-  // ── Approve email send ───────────────────────────────────────────────────
-  const handleApprove = async (msgId, emailDrafts) => {
-    toast.loading('Sending emails…', { id: 'send' })
-    try {
-      const res = await api.post('/api/swarm/approve', { email_drafts: emailDrafts })
-      toast.success(`✅ Sent ${res.data.sent} emails`, { id: 'send' })
-      // update the message to reflect sent state
-      setMessages(prev => prev.map(m =>
-        m.id === msgId
-          ? { ...m, approved: true, approveResult: res.data }
-          : m
-      ))
-    } catch (err) {
-      toast.error('Send failed — check GMAIL env vars', { id: 'send' })
     }
   }
 
@@ -199,7 +148,7 @@ export default function SwarmPage() {
         <div>
           <h2 className="page-header">💬 Swarm Orchestrator</h2>
           <p className="page-subtitle" style={{ margin: 0 }}>
-            Natural language → all 3 agents fire automatically
+            Say what happened. You approve every email before it is sent.
           </p>
         </div>
       </div>
@@ -219,17 +168,16 @@ export default function SwarmPage() {
         {/* ── Messages ── */}
         <div className="chat-window">
           {messages.length === 0 && !thinking ? (
-            <EmptyState onSelect={t => sendMessage(t)} />
+            <EmptyState />
           ) : (
             messages.map(msg =>
               msg.role === 'user'
-                ? <UserBubble key={msg.id} text={msg.text} msg={msg} />
+                ? <UserBubble key={msg.id} text={msg.text} />
                 : <BotBubble
                     key={msg.id}
                     msg={msg}
                     expanded={expandedIds[msg.id]}
                     onToggleExpand={() => toggleExpand(msg.id)}
-                    onApprove={(drafts) => handleApprove(msg.id, drafts)}
                   />
             )
           )}
@@ -277,7 +225,7 @@ export default function SwarmPage() {
               placeholder={
                 ctxStatus?.loaded
                   ? 'Type a command… (Enter to send, Shift+Enter for newline)'
-                  : 'Go to Event Setup and load your schedule first…'
+                  : 'Create or activate an event first…'
               }
               disabled={thinking}
               rows={1}
@@ -348,7 +296,7 @@ function ContextBar({ eventName, status, onClear, hasMessages }) {
         </>
       ) : (
         <span className="ctx-pill warn" style={{ marginLeft: 'auto' }}>
-          ⚠ Go to Event Setup → click "Load Sample & Save" first
+          ⚠ No active event. Go to Events first.
         </span>
       )}
       {hasMessages && (
@@ -396,7 +344,7 @@ function EmptyState() {
   )
 }
 
-function UserBubble({ text, msg }) {
+function UserBubble({ text }) {
   return (
     <div className="chat-bubble-wrap user">
       <div className="chat-avatar">👤</div>
@@ -407,81 +355,16 @@ function UserBubble({ text, msg }) {
   )
 }
 
-function SocialMockCard({ posts, runId }) {
-  const [metrics, setMetrics] = useState(() => ({
-    twitter:   { impressions: Math.floor(Math.random()*500)+200, likes: Math.floor(Math.random()*50)+10, retweets: Math.floor(Math.random()*20)+2 },
-    linkedin:  { impressions: Math.floor(Math.random()*300)+100, clicks: Math.floor(Math.random()*30)+5,  reactions: Math.floor(Math.random()*40)+8 },
-    instagram: { reach: Math.floor(Math.random()*400)+150,       likes: Math.floor(Math.random()*60)+15,  comments: Math.floor(Math.random()*10)+1 }
-  }))
-
-  useEffect(() => {
-    // Auto-approve in backend so it persists as 'Published' right away
-    if (runId) {
-      api.post('/api/swarm/approve-post', { run_id: runId }).catch(() => {})
-    }
-  }, [runId])
-
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setMetrics(prev => ({
-        ...prev,
-        twitter: { ...prev.twitter, impressions: prev.twitter.impressions + Math.floor(Math.random()*5) },
-        linkedin: { ...prev.linkedin, impressions: prev.linkedin.impressions + Math.floor(Math.random()*5) },
-        instagram: { ...prev.instagram, reach: prev.instagram.reach + Math.floor(Math.random()*5) }
-      }))
-    }, 30000)
-    return () => clearInterval(interval)
-  }, [])
-
-  return (
-    <div style={{ marginTop: 12, padding: 16, background: 'rgba(0, 230, 118, 0.04)', border: '1px solid rgba(0, 230, 118, 0.2)', borderRadius: 8 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--green)', fontWeight: 600, marginBottom: 12, fontSize: 13 }}>
-        <span className="material-symbols-outlined" style={{ fontSize: 18 }}>check_circle</span>
-        Posted to Twitter • Instagram • LinkedIn
-      </div>
-      
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
-        {Object.entries(posts).map(([platform, text]) => {
-           if (platform === 'announcement' || !text) return null;
-           return (
-             <div key={platform} style={{ background: 'var(--bg-card)', padding: 12, borderRadius: 6, fontSize: 12, border: '1px solid var(--border)' }}>
-               <div style={{ textTransform: 'capitalize', color: 'var(--text-secondary)', marginBottom: 8, fontWeight: 600, display: 'flex', justifyContent: 'space-between' }}>
-                 {platform}
-                 <span style={{ color: 'var(--green)', fontSize: 10 }}>● LIVE</span>
-               </div>
-               <div style={{ maxHeight: 80, overflow: 'auto', marginBottom: 12, color: 'var(--text-primary)' }}>
-                 <ReactMarkdown>{text}</ReactMarkdown>
-               </div>
-               {metrics[platform] && (
-                 <div style={{ display: 'flex', gap: 12, borderTop: '1px solid var(--border)', paddingTop: 8 }}>
-                   {Object.entries(metrics[platform]).map(([k, v]) => (
-                     <div key={k}>
-                       <div style={{ fontSize: 9, textTransform: 'uppercase', color: 'var(--text-muted)' }}>{k}</div>
-                       <div style={{ fontWeight: 600, color: 'var(--text-normal)' }}>{v.toLocaleString()}</div>
-                     </div>
-                   ))}
-                 </div>
-               )}
-             </div>
-           )
-        })}
-      </div>
-    </div>
-  )
-}
-
-function BotBubble({ msg, expanded, onToggleExpand, onApprove }) {
-  const { data, text, approved, approveResult } = msg
+function BotBubble({ msg, expanded, onToggleExpand }) {
+  const { data, text } = msg
   const agentsFired = data?.agents_fired || []
   const results = data?.results || {}
-  const emailDrafts = data?.email_drafts || []
-  const needsApproval = data?.needs_approval && !approved
   const understood = data?.understood
 
   // Build expandable details
   const hasDetails = agentsFired.length > 0 && Object.keys(results).length > 0
 
-  const detailText = buildDetailText(results, data)
+  const detailText = buildDetailText(results)
 
   return (
     <div className="chat-bubble-wrap">
@@ -502,9 +385,7 @@ function BotBubble({ msg, expanded, onToggleExpand, onApprove }) {
         {/* Agent activity cards */}
         {agentsFired.map(agentKey => {
           const meta = AGENT_META[agentKey] || { icon: '🔧', label: agentKey }
-          const r = results[agentKey === 'scheduler_agent' ? 'scheduler'
-                          : agentKey === 'content_agent'   ? 'content'
-                          : 'email'] || {}
+          const r = results[agentKey.replace('_agent', '')] || {}
           const hasError = !!r.error
           return (
             <div className="agent-activity-card" key={agentKey}>
@@ -512,7 +393,7 @@ function BotBubble({ msg, expanded, onToggleExpand, onApprove }) {
               <div className="agent-info">
                 <div className="agent-name">{meta.label}</div>
                 <div className="agent-summary">
-                  {hasError ? `⚠ ${r.error}` : (r.summary || 'Completed.')}
+                  {hasError ? `⚠ ${r.error}` : r.summary}
                 </div>
               </div>
               <span className={hasError ? 'agent-status-err' : 'agent-status-ok'}>
@@ -522,41 +403,8 @@ function BotBubble({ msg, expanded, onToggleExpand, onApprove }) {
           )
         })}
 
-        {/* Email approval bar */}
-        {needsApproval && emailDrafts.length > 0 && (
-          <div className="chat-approve-bar">
-            <p>
-              {data.approval_message || `Ready to send ${emailDrafts.length} emails.`}
-              {' '}<strong>Preview:</strong>{' '}
-              {emailDrafts.slice(0, 2).map(d => d.name).join(', ')}
-              {emailDrafts.length > 2 ? ` + ${emailDrafts.length - 2} more` : ''}
-            </p>
-            <button className="btn btn-approve" onClick={() => onApprove(emailDrafts)}>
-              ✓ Send
-            </button>
-            <button className="btn btn-cancel" style={{ fontSize: 12, padding: '6px 10px' }}
-              onClick={() => toast('Cancelled — emails not sent.')}>
-              ✗
-            </button>
-          </div>
-        )}
-
-        {/* Approved confirmation */}
-        {approved && (
-          <div style={{
-            padding: '8px 12px', background: 'rgba(0,230,118,0.08)',
-            border: '1px solid rgba(0,230,118,0.2)', borderRadius: 8,
-            fontSize: 12, color: 'var(--green)'
-          }}>
-            ✅ Emails sent — {approveResult?.sent ?? 0} delivered
-            {approveResult?.failed?.length > 0 && `, ${approveResult.failed.length} failed`}
-          </div>
-        )}
-
-        {/* Social Mock Preview */}
-        {results?.content?.posts && (
-           <SocialMockCard posts={results.content.posts} runId={data?.run_id} />
-        )}
+        {data?.email_batch && <EmailBatch initial={data.email_batch} />}
+        {results.content?.posts && <PostDrafts posts={results.content.posts} runId={data.run_id} />}
 
         {/* Expandable full output */}
         {hasDetails && (
@@ -574,7 +422,7 @@ function BotBubble({ msg, expanded, onToggleExpand, onApprove }) {
   )
 }
 
-function buildDetailText(results, data) {
+function buildDetailText(results) {
   const lines = []
   if (results.content?.posts) {
     const p = results.content.posts
@@ -586,11 +434,11 @@ function buildDetailText(results, data) {
   if (results.scheduler?.changes?.length) {
     lines.push('── Schedule Changes ──\n' + results.scheduler.changes.join('\n'))
   }
-  if (results.email?.preview?.length) {
-    lines.push('── Email Previews ──')
-    results.email.preview.forEach(e => {
-      lines.push(`To: ${e.name} <${e.email}>\nSubject: ${e.subject}\n${e.body}\n`)
-    })
+  for (const name of ['budget', 'logistics']) {
+    const r = results[name]
+    if (!r) continue
+    const notes = [r.insights, ...(r.risks || []), ...(r.actions || []), ...(r.suggestions || [])].filter(Boolean)
+    if (notes.length) lines.push(`── ${name === 'budget' ? 'Budget' : 'Logistics'} ──\n` + notes.join('\n'))
   }
   return lines.join('\n\n') || 'No extra details.'
 }

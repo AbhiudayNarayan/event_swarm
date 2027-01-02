@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react'
-import { api } from '../shared'
+import { api, errorText } from '../api'
+import EmailBatch from '../components/EmailBatch'
+import { toCsv } from '../csv'
 import { toast } from 'react-hot-toast'
 import { useEventConfig } from '../EventContext'
-import ReactMarkdown from 'react-markdown'
 
 // ── Role badge color map ──────────────────────────────────────────────────────
 const ROLE_BADGE = {
@@ -122,28 +123,31 @@ function AddParticipantForm({ onAdd, onClose }) {
 
 // ── Main Page ─────────────────────────────────────────────────────────────────
 export default function EmailPage() {
-  const { activeEvent, eventName, participants, setParticipants } = useEventConfig()
+  const { eventId, isLoading } = useEventConfig()
+  // A new event means a new page, so no draft or template is carried over.
+  return isLoading && !eventId ? null : <EmailWorkspace key={eventId} />
+}
+
+function EmailWorkspace() {
+  const { activeEvent, eventId, eventName, participants, setParticipants } = useEventConfig()
   const debounceRef = useRef(null)
   const [showAddForm, setShowAddForm] = useState(false)
   const [activeTab, setActiveTab] = useState('compose')
-  const [template, setTemplate] = useState(
-    "Hi {name},\n\nWe're excited to have you at Neurathon '26 as a {role}. Your team {team_name} has been registered.\n\nLooking forward to seeing you!\n\nBest regards,\nThe Organizing Team"
+  const [template, setTemplate] = useState(activeEvent?.email_template ||
+    "Hi {name},\n\nWe're excited to have you with us as a {role}. Your team {team_name} has been registered.\n\nLooking forward to seeing you!\n\nBest regards,\nThe Organizing Team"
   )
   const [genLoading, setGenLoading] = useState(false)
   const [result, setResult] = useState(null)
-  const [showModal, setShowModal] = useState(false)
-  const [approved, setApproved] = useState(false)
-  const [sending, setSending] = useState(false)
 
   // Debounced auto-save participants to MongoDB
   const saveParticipants = (list) => {
     if (debounceRef.current) clearTimeout(debounceRef.current)
     debounceRef.current = setTimeout(async () => {
       try {
-        await api.post('/api/participants/save', { participants: list })
+        await api.post('/api/participants/save', { event_id: eventId, participants: list })
         toast.success('Participants saved')
-      } catch {
-        toast.error('Failed to save participants')
+      } catch (err) {
+        toast.error(errorText(err, 'The participants were not saved.'))
       }
     }, 500)
   }
@@ -157,27 +161,6 @@ export default function EmailPage() {
     })
   }
 
-  // Mount: restore from active event if context is empty
-  useEffect(() => {
-    if (participants.length === 0) {
-      api.get('/api/events/active').then(res => {
-        const p = res.data?.participants || []
-        if (p.length > 0) setParticipants(p)
-      }).catch(() => {})
-    }
-  }, [])
-
-  useEffect(() => {
-    if (activeEvent) {
-      if (activeEvent.participants?.length > 0 && participants.length === 0) {
-        setParticipants(activeEvent.participants)
-      }
-      if (activeEvent.email_template) {
-        setTemplate(activeEvent.email_template)
-      }
-    }
-  }, [activeEvent])
-
   // ── Generate emails ───────────────────────────────────────────────────────
   const handleGenerate = async () => {
     if (participants.length === 0) return toast.error('No participants available. Add them in Event Settings first.')
@@ -185,37 +168,17 @@ export default function EmailPage() {
     setGenLoading(true)
     setResult(null)
     try {
-      // Write participants to a temp CSV blob and send to /api/email
-      const headers = 'name,email,role,team_name,college'
-      const rows = participants.map(p =>
-        [p.name, p.email, p.role, p.team_name || '', p.college || ''].join(',')
-      )
-      const csvText = [headers, ...rows].join('\n')
-      const blob = new Blob([csvText], { type: 'text/csv' })
+      const columns = ['name', 'email', 'role', 'team_name', 'college']
+      const csv = toCsv([columns, ...participants.map(p => columns.map(column => p[column] || ''))])
       const formData = new FormData()
-      formData.append('file', blob, 'participants.csv')
+      formData.append('file', new Blob([csv], { type: 'text/csv' }), 'participants.csv')
       formData.append('template', template)
-      const res = await api.post('/api/email', formData, { headers: { 'Content-Type': 'multipart/form-data' } })
-      setResult(res.data)
-      toast.success('Emails generated!')
+      setResult((await api.post('/api/email', formData)).data)
+      toast.success('Drafts are ready to read')
     } catch (err) {
-      toast.error('Generation failed — check backend')
+      toast.error(errorText(err, 'The emails could not be drafted.'))
     } finally {
       setGenLoading(false)
-    }
-  }
-
-  const handleApproveAndSend = async () => {
-    setSending(true)
-    try {
-      const res = await api.post('/api/email/send', { preview: result.preview })
-      setApproved(true)
-      setShowModal(false)
-      toast.success(`✅ ${res.data.sent} emails sent via Gmail!`)
-    } catch {
-      toast.error('Send failed — check Gmail credentials in .env')
-    } finally {
-      setSending(false)
     }
   }
 
@@ -223,7 +186,7 @@ export default function EmailPage() {
     <div className="page-body">
       <div className="page-header-card">
         <h1>Email Agent</h1>
-        <p>GPT-4o personalizes emails per role · Human approval required before send</p>
+        <p>AI personalizes emails per role · Human approval required before send</p>
         {eventName && <div style={{ marginTop: '12px', display: 'inline-block', background: 'rgba(74,144,255,0.1)', color: 'var(--blue)', padding: '4px 12px', borderRadius: '4px', fontSize: '13px', fontWeight: '600' }}>Active Data Source: {eventName}</div>}
       </div>
 
@@ -242,11 +205,13 @@ export default function EmailPage() {
           </div>
 
           {participants.length === 0 ? (
-            <div className="empty-state">No participants found. Edit {eventName} in Event Settings to assign participants.</div>
+            <div className="empty-state">No participants yet.</div>
           ) : (
+              <ParticipantTable participants={participants} setParticipants={updateParticipants} />
+          )}
+          {eventId && (
             <>
               {showAddForm && <AddParticipantForm onAdd={p => updateParticipants(prev => [...prev, p])} onClose={() => setShowAddForm(false)} />}
-              <ParticipantTable participants={participants} setParticipants={updateParticipants} />
               {!showAddForm && <button className="add-row-btn" onClick={() => setShowAddForm(true)}>+ Add Participant</button>}
             </>
           )}
@@ -272,63 +237,17 @@ export default function EmailPage() {
             <div className="empty-state">Load participants and click Generate to preview personalized emails</div>
           ) : (
             <>
-              <div style={{ display: 'flex', gap: '1rem', marginBottom: '1rem' }}>
-                <div className="metric-card"><div className="metric-value">{result.total_recipients}</div><div className="metric-label">Recipients</div></div>
-                <div className="metric-card"><div className="metric-value">{result.segments?.participants || 0}</div><div className="metric-label">Participants</div></div>
-                <div className="metric-card"><div className="metric-value">{result.segments?.mentors || 0}</div><div className="metric-label">Mentors</div></div>
-                <div className="metric-card"><div className="metric-value">{result.segments?.judges || 0}</div><div className="metric-label">Judges</div></div>
-              </div>
-
-              <p className="output-label" style={{ marginBottom: '8px' }}>Email Previews</p>
-              <div style={{ maxHeight: '380px', overflowY: 'auto' }}>
-                {result.preview?.map((person, idx) => (
-                  <div key={idx} style={{ background: 'var(--bg-input)', borderRadius: '10px', padding: '12px', marginBottom: '8px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
-                      <p style={{ fontWeight: 700 }}>{person.name}</p>
-                      <span className={`badge ${ROLE_BADGE[person.role] || 'badge-idle'}`}>{person.role}</span>
-                    </div>
-                    <p style={{ color: 'var(--text-muted)', fontSize: '12px', marginBottom: '6px' }}>{person.email}</p>
-                    <p style={{ color: 'var(--text-secondary)', fontSize: '13px', lineHeight: 1.6 }}>{person.body?.slice(0, 150)}...</p>
-                  </div>
+              <div style={{ display: 'flex', gap: '1rem', marginBottom: '1rem', flexWrap: 'wrap' }}>
+                {Object.entries(result.role_counts).filter(([, count]) => count > 0).map(([role, count]) => (
+                  <div className="metric-card" key={role}><div className="metric-value">{count}</div><div className="metric-label">{role}s</div></div>
                 ))}
               </div>
-
-              {!approved ? (
-                <button className="btn btn-approve" style={{ width: '100%', marginTop: '16px' }} onClick={() => setShowModal(true)}>
-                  ✅ Approve & Send ({result.total_recipients} emails)
-                </button>
-              ) : (
-                <div className="banner-conflict success" style={{ marginTop: '16px' }}>✅ Emails dispatched! Check inboxes.</div>
-              )}
+              <EmailBatch key={result.batch_id} initial={result} startOpen />
             </>
           )}
         </div>
     </div>
 
-      {/* ══ Approval Modal ══ */}
-      {showModal && result && (
-        <div className="modal-overlay">
-          <div className="modal-card">
-            <h2>Confirm Email Dispatch</h2>
-            <p style={{ color: 'var(--text-secondary)', marginBottom: '16px' }}>
-              Sending to <strong>{result.total_recipients}</strong> recipients. Preview of first 3:
-            </p>
-            {result.preview?.slice(0, 3).map((p, i) => (
-              <div key={i} style={{ background: 'var(--bg-input)', borderRadius: '8px', padding: '12px', marginBottom: '8px' }}>
-                <p style={{ fontWeight: 700 }}>{p.name} — <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>{p.role}</span></p>
-                <p style={{ fontSize: '12px', color: 'var(--text-muted)' }}>{p.email}</p>
-                <p style={{ fontSize: '13px', marginTop: '6px', lineHeight: 1.5 }}>{p.body?.slice(0, 100)}...</p>
-              </div>
-            ))}
-            <div className="modal-actions">
-              <button className="btn btn-cancel" onClick={() => setShowModal(false)}>Cancel</button>
-              <button className="btn btn-approve" onClick={handleApproveAndSend} disabled={sending}>
-                {sending ? '⏳ Sending...' : 'Approve & Send'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
       </>) : (
         <EmailHistoryPanel />
       )}
@@ -342,7 +261,7 @@ function EmailHistoryPanel() {
   useEffect(() => {
     api.get('/api/outputs/email-drafts')
       .then(r => setDrafts(r.data.drafts || []))
-      .catch(() => {})
+      .catch(err => toast.error(errorText(err, 'The history could not be loaded.')))
       .finally(() => setLoading(false))
   }, [])
   if (loading) return <div className="output-terminal" style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)' }}>Loading history…</div>
@@ -350,17 +269,14 @@ function EmailHistoryPanel() {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       {drafts.map((d, i) => (
-        <div key={i} className={`history-card ${d.sent ? 'approved' : 'pending'}`}>
-          <div className="history-meta">
-            {new Date(d.timestamp).toLocaleString()} — <em>{d.trigger?.slice(0, 60)}</em>
-            <span className="badge" style={{ marginLeft: 8, fontSize: 10, background: d.sent ? 'var(--green)' : 'var(--cyan)', color: '#000' }}>
-              {d.sent ? '✓ Sent' : 'Pending'}
-            </span>
-          </div>
-          <div className="history-body">
-            <p><strong>Subject:</strong> {d.subject}</p>
-            <p><strong>Recipients ({d.recipients?.length || 0}):</strong> {(d.recipients || []).map(r => r.name).join(', ')}</p>
-          </div>
+        <div key={d.batch_id || i} className="history-card">
+          <div className="history-meta">{new Date(d.timestamp).toLocaleString()} — <em>{d.trigger?.slice(0, 60)}</em></div>
+          {d.batch_id ? <EmailBatch initial={d} /> : (
+            <div className="history-body">
+              <p><strong>{d.subject}</strong> ({d.total} people)</p>
+              <p style={{ color: '#f59e0b' }}>An older version drafted this and did not record whether it was sent.</p>
+            </div>
+          )}
         </div>
       ))}
     </div>

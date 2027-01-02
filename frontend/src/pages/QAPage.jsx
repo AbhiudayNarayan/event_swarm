@@ -1,8 +1,9 @@
 import React, { useState, useRef, useEffect } from 'react'
-import { api } from '../shared'
-import { toast } from 'react-hot-toast'
+import { api, errorText } from '../api'
+import { useEventConfig } from '../EventContext'
 
 export default function QAPage() {
+  const { eventId, eventName } = useEventConfig()
   const [messages, setMessages] = useState([])
   const [input, setInput] = useState('')
   const [isSending, setIsSending] = useState(false)
@@ -16,7 +17,7 @@ export default function QAPage() {
 
   const handleSend = async (textOverride) => {
     const textToSend = typeof textOverride === 'string' ? textOverride : input.trim()
-    if (!textToSend || isSending) return
+    if (!textToSend || isSending || !eventId) return
 
     const userMsg = { role: 'user', text: textToSend }
     setMessages(prev => [...prev, userMsg])
@@ -24,20 +25,10 @@ export default function QAPage() {
     setIsSending(true)
 
     try {
-      const payload = {
-        question: textToSend,
-        event_name: 'Neurathon 26',
-        schedule: [],
-        generated_posts: {}
-      }
-
-      const response = await api.post('/api/qa', payload)
-      const answer = response.data?.answer || "I couldn't generate a response."
-      setMessages(prev => [...prev, { role: 'bot', text: answer }])
+      const { data } = await api.post('/api/qa', { question: textToSend, event_id: eventId })
+      setMessages(prev => [...prev, { role: 'bot', text: data.answer, sources: data.sources }])
     } catch (err) {
-      console.error(err)
-      toast.error('Failed to reach Q&A agent')
-      setMessages(prev => [...prev, { role: 'bot', text: 'Error connecting to graph memory.' }])
+      setMessages(prev => [...prev, { role: 'bot', text: errorText(err, 'The question could not be answered.') }])
     } finally {
       setIsSending(false)
     }
@@ -55,21 +46,25 @@ export default function QAPage() {
       <div className="page-header-card" style={{ marginBottom: '24px' }}>
         <div>
           <h2 className="page-header">Participant Q&A Bot</h2>
-          <p className="page-subtitle" style={{ margin: 0 }}>Ground your answers in the orchestrated event context.</p>
+          <p className="page-subtitle" style={{ margin: 0 }}>Answers come only from the saved schedule, rooms and venue of the active event.</p>
         </div>
-        <span className="badge badge-done" style={{ background: 'var(--bg-input)', border: '1px solid var(--border)', color: 'var(--green)' }}>INNOVATION FEATURE</span>
       </div>
 
       <div className="chat-window">
         {messages.length === 0 ? (
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--text-muted)' }}>
             <span className="material-symbols-outlined" style={{ fontSize: '48px', marginBottom: '16px' }}>forum</span>
-            <p style={{ fontSize: '13px' }}>Ask logistics questions to test the agent.</p>
+            <p style={{ fontSize: '13px' }}>{eventId ? 'Ask what an attendee would ask.' : 'Create or activate an event first.'}</p>
           </div>
         ) : (
           messages.map((msg, i) => (
             <div key={i} className={`chat-bubble ${msg.role}`}>
               {msg.text}
+              {msg.sources?.map(s => (
+                <div key={s.id} style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '6px' }}>
+                  From the schedule: {s.name}, day {s.day}, {s.time}, {s.room}
+                </div>
+              ))}
             </div>
           ))
         )}
@@ -100,13 +95,13 @@ export default function QAPage() {
           value={input} 
           onChange={e => setInput(e.target.value)} 
           onKeyDown={handleKeyDown}
-          placeholder="Ask a question about Neurathon 26..."
+          placeholder={eventId ? `Ask a question about ${eventName}…` : 'No active event'}
           style={{ flexGrow: 1 }}
         />
         <button 
           className="btn-primary" 
           onClick={handleSend} 
-          disabled={isSending}
+          disabled={isSending || !eventId}
           style={{ padding: '0 24px' }}
         >
           <span className="material-symbols-outlined">send</span>
